@@ -197,11 +197,13 @@ All API responses follow this structure:
 - `GET /api/sp-subscription-status/{id}` - Get subscription status
 - `POST /api/sp-renew-subscription/{id}` - Renew subscription
 - `POST /api/sp-signin` - Sign in service provider with PIN
+- `GET /api/sp/{id}/conversations` - Get all conversations for a service provider
 
 ### Consumers
 - `POST /api/consumer-create` - Create a new consumer
 - `POST /api/consumer-signin` - Sign in consumer with PIN
 - `POST /api/forgot-password` - Reset PIN (Unified endpoint for both consumers and service providers)
+- `GET /api/consumer/{id}/conversations` - Get all conversations for a consumer
 
 ### OTP
 - `POST /api/otp/request` - Request an OTP code
@@ -282,11 +284,14 @@ Response (201 Created):
     "description": "Professional plumber with 5 years experience",
     "experience": "5 years",
     "screenshot": "http://localhost:3000/images/payment_proof.jpg",
+    "conversationId": [],
     "createdAt": "2024-01-15T10:30:00.000Z",
     "updatedAt": "2024-01-15T10:30:00.000Z"
   }
 }
 ```
+
+**New Field**: `conversationId` - Array of conversation IDs that this service provider is part of. Initially empty when created, populated as conversations are established.
 
 Validation Rules:
 - `name`, `city`, `skillset`, `contactNo`, `pin` are required
@@ -315,6 +320,7 @@ Response:
       "description": "Professional plumber with 5 years experience",
       "experience": "5 years",
       "isActive": true,
+      "conversationId": [6, 8, 12],
       "createdAt": "2024-01-15T10:30:00.000Z",
       "updatedAt": "2024-01-15T10:30:00.000Z"
     }
@@ -323,6 +329,8 @@ Response:
   "message": "Service providers retrieved successfully"
 }
 ```
+
+**New Field**: `conversationId` - Array of conversation IDs that each service provider is part of. Shows all active conversations for each provider.
 
 Notes:
 - Only returns active providers (`isActive: true`)
@@ -354,11 +362,14 @@ Response:
     "description": "Professional plumber with 5 years experience",
     "experience": "5 years",
     "isActive": true,
+    "conversationId": [6, 8, 12],
     "createdAt": "2024-01-15T10:30:00.000Z",
     "updatedAt": "2024-01-15T10:30:00.000Z"
   }
 }
 ```
+
+**New Field**: `conversationId` - Array of conversation IDs that this service provider is part of. Shows all active conversations for this provider.
 
 Error Response (404):
 ```json
@@ -956,7 +967,150 @@ Response (200 OK):
 
 ---
 
-### 15. Consumer Sign In
+### 15. Get Service Provider Conversations
+GET `/api/sp/{id}/conversations`
+
+Get all conversations for a specific service provider.
+
+**Purpose**: Retrieve all active conversations that a service provider is part of, including consumer details and recent messages.
+
+Path Parameters:
+- `id` - Service provider ID (number)
+
+Example: `GET /api/sp/1/conversations`
+
+Response:
+```json
+{
+  "success": true,
+  "data": [
+    {
+      "id": 6,
+      "serviceProviderId": 1,
+      "consumerId": 8,
+      "status": "ACTIVE",
+      "lastMessageAt": "2025-08-30T19:03:48.725Z",
+      "createdAt": "2025-08-30T18:43:43.250Z",
+      "updatedAt": "2025-08-30T19:03:48.725Z",
+      "consumer": {
+        "id": 8,
+        "name": "John Doe",
+        "city": "Karachi",
+        "contactNo": "+92-300-1234567"
+      },
+      "messages": [
+        {
+          "id": 41,
+          "conversationId": 6,
+          "senderId": 8,
+          "senderType": "consumer",
+          "messageType": "GENERAL",
+          "content": "hi",
+          "metadata": {},
+          "isRead": false,
+          "createdAt": "2025-08-30T19:03:48.725Z"
+        }
+      ]
+    }
+  ],
+  "count": 1,
+  "message": "Service provider conversations retrieved successfully"
+}
+```
+
+**Response Fields Explained**:
+- `id`: Conversation ID
+- `serviceProviderId`: ID of the service provider
+- `consumerId`: ID of the consumer
+- `status`: Conversation status (ACTIVE, COMPLETED, CANCELLED)
+- `lastMessageAt`: Timestamp of the last message
+- `consumer`: Consumer details (id, name, city, contactNo)
+- `messages`: Array of recent messages (limited to 1 most recent message)
+- `count`: Total number of conversations
+
+**Use Cases**:
+- View all conversations for a service provider
+- Monitor conversation activity
+- Customer relationship management
+- Service provider dashboard
+
+**Note**: The consumer name is always included in the response under `consumer.name` for easy identification and display purposes.
+
+---
+
+### 16. Get Consumer Conversations
+GET `/api/consumer/{id}/conversations`
+
+Get all conversations for a specific consumer.
+
+**Purpose**: Retrieve all active conversations that a consumer is part of, including service provider details and recent messages.
+
+Path Parameters:
+- `id` - Consumer ID (number)
+
+Example: `GET /api/consumer/1/conversations`
+
+Response:
+```json
+{
+  "success": true,
+  "data": [
+    {
+      "id": 6,
+      "serviceProviderId": 1,
+      "consumerId": 1,
+      "status": "ACTIVE",
+      "lastMessageAt": "2025-08-30T19:03:48.725Z",
+      "createdAt": "2025-08-30T18:43:43.250Z",
+      "updatedAt": "2025-08-30T19:03:48.725Z",
+      "serviceProvider": {
+        "id": 1,
+        "name": "Ahmed Khan",
+        "city": "Karachi",
+        "contactNo": "+92-300-1234567",
+        "skillset": "Plumbing"
+      },
+      "messages": [
+        {
+          "id": 41,
+          "conversationId": 6,
+          "senderId": 1,
+          "senderType": "consumer",
+          "messageType": "GENERAL",
+          "content": "hi",
+          "metadata": {},
+          "isRead": false,
+          "createdAt": "2025-08-30T19:03:48.725Z"
+        }
+      ]
+    }
+  ],
+  "count": 1,
+  "message": "Consumer conversations retrieved successfully"
+}
+```
+
+**Response Fields Explained**:
+- `id`: Conversation ID
+- `serviceProviderId`: ID of the service provider
+- `consumerId`: ID of the consumer
+- `status`: Conversation status (ACTIVE, COMPLETED, CANCELLED)
+- `lastMessageAt`: Timestamp of the last message
+- `serviceProvider`: Service provider details (id, name, city, contactNo, skillset)
+- `messages`: Array of recent messages (limited to 1 most recent message)
+- `count`: Total number of conversations
+
+**Use Cases**:
+- View all conversations for a consumer
+- Monitor conversation activity
+- Service provider selection
+- Consumer dashboard
+
+**Note**: The service provider name and skillset are always included in the response under `serviceProvider.name` and `serviceProvider.skillset` for easy identification and service type recognition.
+
+---
+
+### 17. Consumer Sign In
 POST `/api/consumer-signin`
 
 Sign in an existing consumer using their 6-digit PIN.
@@ -1033,7 +1187,7 @@ Response (200 OK):
 
 ---
 
-### 16. Serve Payment Proof Images
+### 18. Serve Payment Proof Images
 GET `/api/images/{filename}`
 
 Serve payment proof images for subscription renewals.
@@ -1062,7 +1216,7 @@ Response:
 
 ---
 
-### 17. Request OTP
+### 19. Request OTP
 POST `/api/otp/request`
 
 Request an OTP code for various purposes.
@@ -1114,7 +1268,7 @@ Responses:
 
 ---
 
-### 18. Request PIN Reset OTP
+### 20. Request PIN Reset OTP
 POST `/api/otp/pin-reset-request`
 
 Request a PIN reset OTP code for existing accounts.
@@ -1178,7 +1332,7 @@ Request Body:
 
 ---
 
-### 19. Verify OTP
+### 20. Verify OTP
 POST `/api/otp/verify`
 
 Verify a previously generated OTP code.
@@ -1248,7 +1402,7 @@ Responses:
 
 ---
 
-### 17. Forgot Password - Reset PIN (Unified)
+### 21. Forgot Password - Reset PIN (Unified)
 POST `/api/forgot-password`
 
 Reset PIN for both consumers and service providers using OTP verification.
@@ -1400,6 +1554,7 @@ interface ServiceProvider {
   description?: string;           // Detailed description (optional)
   experience?: string;           // Years of experience (optional)
   screenshot?: string;           // Payment proof image URL (optional)
+  conversationId: number[];      // Array of conversation IDs (computed field)
   createdAt: Date;               // Creation timestamp
   updatedAt: Date;               // Last update timestamp
 }
@@ -1408,6 +1563,7 @@ interface ServiceProvider {
 **Fields**:
 - `pin`: 6-digit PIN code for authentication
 - `screenshot`: Optional payment proof image URL
+- `conversationId`: Array of conversation IDs that this service provider is part of (computed dynamically)
 
 ### Consumer Entity
 ```typescript
@@ -1436,6 +1592,41 @@ interface Consumer {
 - 404 - Not Found (Resource not found)
 - 409 - Conflict (Duplicate contact number)
 - 500 - Internal Server Error (Server error)
+
+---
+
+## Conversation System
+
+### How `conversationId` Works
+
+The `conversationId` field in service provider responses is a **computed field** that dynamically shows all conversations a service provider is part of.
+
+**Behavior**:
+1. **New Service Provider**: Initially has `conversationId: []` (empty array)
+2. **Conversation Created**: When a consumer starts a conversation, the conversation ID is automatically added to the service provider's `conversationId` array
+3. **Real-time Updates**: The array updates automatically as conversations are created, completed, or cancelled
+4. **Dynamic Computation**: No database storage required - computed on-demand when service provider data is retrieved
+
+**Use Cases**:
+- **Service Provider Dashboard**: View all active conversations
+- **Customer Management**: Track ongoing service requests
+- **Analytics**: Monitor conversation activity and engagement
+- **Notifications**: Alert service providers about new conversations
+
+**Example Response**:
+```json
+{
+  "success": true,
+  "data": {
+    "id": 1,
+    "name": "Ahmed Khan",
+    "city": "Karachi",
+    "skillset": "Plumbing",
+    "conversationId": [6, 8, 12], // 3 active conversations
+    // ... other fields
+  }
+}
+```
 
 ---
 

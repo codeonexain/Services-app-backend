@@ -10,6 +10,21 @@ import fs from 'fs';
 
 const router = Router();
 
+// Helper function to get service provider with conversation IDs
+async function getServiceProviderWithConversations(serviceProvider: any) {
+  const conversations = await prismaService.getPrismaClient().conversation.findMany({
+    where: { serviceProviderId: serviceProvider.id },
+    select: { id: true }
+  });
+
+  const conversationIds = conversations.map(conv => conv.id);
+
+  return {
+    ...serviceProvider,
+    conversationId: conversationIds
+  };
+}
+
 // Ensure screenshots folder exists
 const uploadDir = path.join(__dirname, '../../screenshots');
 if (!fs.existsSync(uploadDir)) {
@@ -77,11 +92,16 @@ router.get('/sp-list', async (req: Request, res: Response) => {
       where: { isActive: true },
       orderBy: { createdAt: 'desc' }
     });
+
+    // Get conversation IDs for all service providers
+    const serviceProvidersWithConversations = await Promise.all(
+      serviceProviders.map(async (sp) => await getServiceProviderWithConversations(sp))
+    );
     
     res.json({
       success: true,
-      data: serviceProviders,
-      count: serviceProviders.length,
+      data: serviceProvidersWithConversations,
+      count: serviceProvidersWithConversations.length,
       message: 'Service providers retrieved successfully'
     });
   } catch (error) {
@@ -115,10 +135,13 @@ router.get('/sp-get/:id', async (req: Request, res: Response) => {
         message: 'Service provider not found'
       });
     }
+
+    // Get service provider with conversation IDs
+    const serviceProviderWithConversations = await getServiceProviderWithConversations(serviceProvider);
     
     res.json({
       success: true,
-      data: serviceProvider
+      data: serviceProviderWithConversations
     });
   } catch (error) {
     console.error('Error fetching service provider:', error);
@@ -191,9 +214,12 @@ router.post('/sp-create', validateServiceProvider, async (req: TypedRequest, res
       }
     });
 
+    // Get service provider with conversation IDs
+    const serviceProviderWithConversations = await getServiceProviderWithConversations(serviceProvider);
+
     res.status(201).json({
       success: true,
-      data: serviceProvider,
+      data: serviceProviderWithConversations,
       message: 'Service provider created successfully'
     });
   } catch (error) {
@@ -770,5 +796,63 @@ router.post('/sp-signin', async (req: Request, res: Response) => {
 });
 
 
+
+// Get conversations for a specific service provider
+router.get('/sp/:id/conversations', async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+    if (!id) {
+      return res.status(400).json({
+        success: false,
+        message: 'ID parameter is required'
+      });
+    }
+
+    console.log(`Fetching conversations for service provider ID: ${id}`);
+
+    const conversations = await prismaService.getPrismaClient().conversation.findMany({
+      where: { 
+        serviceProviderId: parseInt(id),
+        serviceProvider: { isActive: true }
+      },
+      include: {
+        consumer: {
+          select: { 
+            id: true, 
+            name: true, 
+            city: true,
+            contactNo: true  // Also include contact number for reference
+          }
+        },
+        messages: {
+          orderBy: { createdAt: 'desc' },
+          take: 1
+        }
+      },
+      orderBy: { lastMessageAt: 'desc' }
+    });
+
+    console.log(`Found ${conversations.length} conversations for service provider ${id}`);
+    
+    // Log the first conversation structure for debugging
+    if (conversations.length > 0) {
+      console.log('Sample conversation structure:', JSON.stringify(conversations[0], null, 2));
+    }
+
+    res.json({
+      success: true,
+      data: conversations,
+      count: conversations.length,
+      message: 'Service provider conversations retrieved successfully'
+    });
+  } catch (error) {
+    console.error('Error fetching service provider conversations:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Internal server error',
+      error: error instanceof Error ? error.message : 'Unknown error'
+    });
+  }
+});
 
 export { router as serviceProviderRoutes };

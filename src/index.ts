@@ -89,12 +89,14 @@ app.get('/', (req: Request, res: Response) => {
         pending: 'http://localhost:3000/api/sp-pending',
         subscriptionStatus: 'http://localhost:3000/api/sp-subscription-status/{id}',
         renewSubscription: 'http://localhost:3000/api/sp-renew-subscription/{id} (POST)',
-        signin: 'http://localhost:3000/api/sp-signin'
+        signin: 'http://localhost:3000/api/sp-signin',
+        conversations: 'http://localhost:3000/api/sp/{id}/conversations (GET) - Get all conversations for a service provider'
       },
       consumerEndpoints: {
         create: 'http://localhost:3000/api/consumer-create',
         signin: 'http://localhost:3000/api/consumer-signin',
-        forgotPassword: 'http://localhost:3000/api/forgot-password (POST)'
+        forgotPassword: 'http://localhost:3000/api/forgot-password (POST)',
+        conversations: 'http://localhost:3000/api/consumer/{id}/conversations (GET) - Get all conversations for a consumer'
       },
       otpEndpoints: {
         request: 'http://localhost:3000/api/otp/request (POST)',
