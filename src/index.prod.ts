@@ -12,10 +12,24 @@ import compression from 'compression';
 import rateLimit from 'express-rate-limit';
 import smsRoutes from './routes/smsRoutes';
 import reviewRoutes from './routes/reviewRoutes';
+import { conversationRoutes, initializeConversationServices } from './routes/conversationRoutes';
+import { SocketService } from './services/socket.service';
+import { MessagingService } from './services/messaging.service';
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
+
+// Create HTTP server for Socket.IO
+import { createServer } from 'http';
+const server = createServer(app);
+
+// Initialize socket and messaging services
+const socketService = new SocketService(server);
+const messagingService = new MessagingService(socketService);
+
+// Initialize conversation routes with services
+initializeConversationServices(messagingService, socketService);
 
 
 app.use(helmet());
@@ -82,6 +96,7 @@ app.use('/api', serviceProviderSigninRoutes);
 app.use('/api', consumerRoutes);
 app.use('/api', otpRoutes);
 app.use('/api/reviews', reviewRoutes);
+app.use('/api', conversationRoutes);
 app.use('/sms', smsRoutes);
 
 
@@ -135,6 +150,22 @@ app.get('/', (req: Request, res: Response) => {
       },
       smsEndpoints: {
         send: '/sms/send (POST)'
+      },
+      reviewEndpoints: {
+        submitReview: '/api/reviews (POST) - Submit a review for a service provider',
+        getProviderReviews: '/api/reviews/provider/{providerId} (GET) - Get all reviews for a specific provider',
+        getConsumerReviews: '/api/reviews/consumer/{consumerId} (GET) - Get all reviews by a specific consumer',
+        getAverageRating: '/api/reviews/provider/{providerId}/average (GET) - Get average rating for a provider'
+      },
+      conversationEndpoints: {
+        // Conversation Management
+        createConversation: '/api/conversation (POST) - Create new conversation',
+        updateStatus: '/api/conversation/{id}/status (PUT)',
+        
+        // Message Management
+        sendMessage: '/api/message (POST) - Simple API: only requires id and content',
+        getMessagesSimple: '/api/messages?id={conversationId} (GET) - Fetch all messages by conversation id',
+        markAsRead: '/api/conversation/{id}/read (PUT)',
       }
     }
   });
@@ -164,10 +195,11 @@ async function startServer() {
   try {
     await prismaService.connect();
     
-    app.listen(Number(PORT), String(HOST), () => {
+    server.listen(Number(PORT), String(HOST), () => {
       console.log('✅ Service Provider API is running!');
       console.log(`Server: http://${HOST}:${PORT}`);
       console.log(`Environment: ${process.env.NODE_ENV || 'production'}`);
+      console.log(`Socket.IO server is running on the same port`);
       console.log(`Health check: /health`);
       console.log(`API endpoints: /api`);
     });
