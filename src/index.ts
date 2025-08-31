@@ -117,6 +117,12 @@ app.get('/', (req: Request, res: Response) => {
         sendMessage: 'http://localhost:3000/api/message (POST) - Simple API: only requires id and content',
         getMessagesSimple: 'http://localhost:3000/api/messages?id={conversationId} (GET) - Fetch all messages by conversation id',
         markAsRead: 'http://localhost:3000/api/conversation/{id}/read (PUT)',
+      },
+      reviewEndpoints: {
+        submitReview: 'http://localhost:3000/api/reviews (POST) - Submit a review for a service provider',
+        getProviderReviews: 'http://localhost:3000/api/reviews/provider/{providerId} (GET) - Get all reviews for a specific provider',
+        getConsumerReviews: 'http://localhost:3000/api/reviews/consumer/{consumerId} (GET) - Get all reviews by a specific consumer',
+        getAverageRating: 'http://localhost:3000/api/reviews/provider/{providerId}/average (GET) - Get average rating for a provider'
       }
     }
   });
