@@ -318,6 +318,64 @@ router.post('/forgot-password', validateForgotPassword, async (req, res) => {
   }
 });
 
+// Get conversations for a specific consumer
+router.get('/consumer/:id/conversations', async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!id) {
+      return res.status(400).json({
+        success: false,
+        message: 'ID parameter is required'
+      });
+    }
+
+    console.log(`Fetching conversations for consumer ID: ${id}`);
+
+    const conversations = await prismaService.getPrismaClient().conversation.findMany({
+      where: { 
+        consumerId: parseInt(id)
+      },
+      include: {
+        serviceProvider: {
+          select: { 
+            id: true, 
+            name: true, 
+            city: true,
+            contactNo: true,
+            skillset: true
+          }
+        },
+        messages: {
+          orderBy: { createdAt: 'desc' },
+          take: 1
+        }
+      },
+      orderBy: { lastMessageAt: 'desc' }
+    });
+
+    console.log(`Found ${conversations.length} conversations for consumer ${id}`);
+    
+    // Log the first conversation structure for debugging
+    if (conversations.length > 0) {
+      console.log('Sample conversation structure:', JSON.stringify(conversations[0], null, 2));
+    }
+
+    res.json({
+      success: true,
+      data: conversations,
+      count: conversations.length,
+      message: 'Consumer conversations retrieved successfully'
+    });
+  } catch (error) {
+    console.error('Error fetching consumer conversations:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Internal server error',
+      error: error instanceof Error ? error.message : 'Unknown error'
+    });
+  }
+});
+
 export default router;
 
 
