@@ -1,0 +1,52 @@
+version: '3.8'
+
+services:
+  db-qa:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: hojaega_qa_user
+      POSTGRES_PASSWORD: hojaega_qa_password
+      POSTGRES_DB: hojaega_qa_db
+    volumes:
+      - pgdata-qa:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hojaega_qa_user -d hojaega_qa_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    ports:
+      - "5433:5432"
+
+  backend-qa:
+    build:
+      context: .
+      dockerfile: Dockerfile.prod
+    container_name: hojaega-backend-qa
+    env_file:
+      - .env.qa
+    volumes:
+      - screenshots:/app/screenshots
+    depends_on:
+      db-qa:
+        condition: service_healthy
+
+  caddy-qa:
+    image: caddy:latest
+    container_name: hojaega_caddy_qa
+    restart: always
+    ports:
+      - "8080:80"
+      - "8443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile
+      - caddy_data_qa:/data
+      - caddy_config_qa:/config
+    depends_on:
+      - backend-qa
+
+volumes:
+  pgdata-qa:
+  screenshots:
+  caddy_data_qa:
+  caddy_config_qa:
