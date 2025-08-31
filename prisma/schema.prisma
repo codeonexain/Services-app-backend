@@ -28,7 +28,7 @@ model ServiceProvider {
   conversations         Conversation[]
 
   // Relation: One service provider can have many payments
-  payments ServiceProviderPayment[]
+  // payments field already declared above
   // Relation: One service provider can have many reviews
   reviews Review[]
 
@@ -83,6 +83,7 @@ model Review {
   serviceProvider   ServiceProvider @relation(fields: [serviceProviderId], references: [id])
   consumer          Consumer        @relation(fields: [consumerId], references: [id])
 
+  @@unique([serviceProviderId, consumerId])
   @@map("reviews")
 }
 
