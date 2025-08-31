@@ -25,6 +25,8 @@ model ServiceProvider {
 
   // Relation: One service provider can have many payments
   payments ServiceProviderPayment[]
+  // Relation: One service provider can have many reviews
+  reviews Review[]
 
   @@map("service_providers")
 }
@@ -51,6 +53,8 @@ model Consumer {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  // Relation: One consumer can have many reviews
+  reviews Review[]
   @@map("consumers")
 }
 
@@ -59,6 +63,20 @@ enum OtpPurpose {
   CONSUMER_SIGNIN
   GENERIC
   PIN_RESET
+}
+
+model Review {
+  id                Int      @id @default(autoincrement())
+  serviceProviderId Int
+  consumerId        Int
+  rating            Int      // 1-5 stars
+  comment           String?
+  createdAt         DateTime @default(now())
+
+  serviceProvider   ServiceProvider @relation(fields: [serviceProviderId], references: [id])
+  consumer          Consumer        @relation(fields: [consumerId], references: [id])
+
+  @@map("reviews")
 }
 
 model OtpCode {

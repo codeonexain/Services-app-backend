@@ -60,6 +60,81 @@ All API responses follow this structure:
 - `POST /api/otp/verify` - Verify an OTP code
 - `POST /api/otp/pin-reset-request` - Request PIN reset OTP code
 
+### Reviews
+- `POST /api/reviews` - Submit a review for a service provider
+- `GET /api/reviews/provider/{id}` - Get all reviews for a service provider
+- `GET /api/reviews/consumer/{id}` - Get all reviews by a consumer
+- `GET /api/reviews/provider/{id}/average` - Get average rating for a service provider
+
+#### Submit Review
+POST `/api/reviews`
+
+Request Body:
+```json
+{
+  "serviceProviderId": 1,
+  "consumerId": 2,
+  "rating": 5,
+  "comment": "Great service!"
+}
+```
+
+Response (201 Created):
+```json
+{
+  "id": 1,
+  "serviceProviderId": 1,
+  "consumerId": 2,
+  "rating": 5,
+  "comment": "Great service!",
+  "createdAt": "2025-08-31T10:00:00.000Z"
+}
+```
+
+#### Get Reviews for Provider
+GET `/api/reviews/provider/{id}`
+
+Response:
+```json
+[
+  {
+    "id": 1,
+    "serviceProviderId": 1,
+    "consumerId": 2,
+    "rating": 5,
+    "comment": "Great service!",
+    "createdAt": "2025-08-31T10:00:00.000Z"
+  }
+]
+```
+
+#### Get Reviews by Consumer
+GET `/api/reviews/consumer/{id}`
+
+Response:
+```json
+[
+  {
+    "id": 1,
+    "serviceProviderId": 1,
+    "consumerId": 2,
+    "rating": 5,
+    "comment": "Great service!",
+    "createdAt": "2025-08-31T10:00:00.000Z"
+  }
+]
+```
+
+#### Get Average Rating for Provider
+GET `/api/reviews/provider/{id}/average`
+
+Response:
+```json
+{
+  "averageRating": 4.7
+}
+```
+
 ### Health & Documentation
 - `GET /health` - Health check endpoint
 - `GET /api-docs` - API documentation (Swagger UI)
