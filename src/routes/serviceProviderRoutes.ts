@@ -93,15 +93,35 @@ router.get('/sp-list', async (req: Request, res: Response) => {
       orderBy: { createdAt: 'desc' }
     });
 
-    // Get conversation IDs for all service providers
-    const serviceProvidersWithConversations = await Promise.all(
-      serviceProviders.map(async (sp) => await getServiceProviderWithConversations(sp))
+    // Get conversation IDs and reviews for all service providers
+    const serviceProvidersWithDetails = await Promise.all(
+      serviceProviders.map(async (sp) => {
+        const conversations = await prismaService.getPrismaClient().conversation.findMany({
+          where: { serviceProviderId: sp.id },
+          select: { id: true }
+        });
+        const conversationIds = conversations.map(conv => conv.id);
+
+        // Get reviews for this provider
+        const reviews = await prismaService.getPrismaClient().review.findMany({
+          where: { serviceProviderId: sp.id }
+        });
+        const avgRating = reviews.length > 0 ? (reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length) : null;
+
+        return {
+          ...sp,
+          conversationId: conversationIds,
+          reviews,
+          reviewCount: reviews.length,
+          averageRating: avgRating
+        };
+      })
     );
-    
+
     res.json({
       success: true,
-      data: serviceProvidersWithConversations,
-      count: serviceProvidersWithConversations.length,
+      data: serviceProvidersWithDetails,
+      count: serviceProvidersWithDetails.length,
       message: 'Service providers retrieved successfully'
     });
   } catch (error) {
