@@ -1,0 +1,54 @@
+import { Router, Request, Response } from 'express';
+import { ReviewService } from '../services/review.service';
+
+const router = Router();
+const reviewService = new ReviewService();
+
+// Submit a review
+router.post('/', async (req: Request, res: Response) => {
+  const { serviceProviderId, consumerId, rating, comment } = req.body;
+  if (!serviceProviderId || !consumerId || !rating || rating < 1 || rating > 5) {
+    return res.status(400).json({ error: 'Invalid review data.' });
+  }
+  try {
+    const review = await reviewService.createReview({ serviceProviderId, consumerId, rating, comment });
+    res.status(201).json(review);
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to submit review.' });
+  }
+});
+
+// Get reviews for a provider
+router.get('/provider/:id', async (req: Request, res: Response) => {
+  const serviceProviderId = Number(req.params.id);
+  try {
+    const reviews = await reviewService.getProviderReviews(serviceProviderId);
+    res.json(reviews);
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to fetch reviews.' });
+  }
+});
+
+// Get reviews by a consumer
+router.get('/consumer/:id', async (req: Request, res: Response) => {
+  const consumerId = Number(req.params.id);
+  try {
+    const reviews = await reviewService.getConsumerReviews(consumerId);
+    res.json(reviews);
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to fetch reviews.' });
+  }
+});
+
+// Get average rating for a provider
+router.get('/provider/:id/average', async (req: Request, res: Response) => {
+  const serviceProviderId = Number(req.params.id);
+  try {
+    const avg = await reviewService.getProviderAverageRating(serviceProviderId);
+    res.json({ averageRating: avg });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to fetch average rating.' });
+  }
+});
+
+export default router;

@@ -11,6 +11,7 @@ import helmet from 'helmet';
 import compression from 'compression';
 import rateLimit from 'express-rate-limit';
 import smsRoutes from './routes/smsRoutes';
+import reviewRoutes from './routes/reviewRoutes';
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -80,6 +81,7 @@ app.use('/api', serviceProviderRoutes);
 app.use('/api', serviceProviderSigninRoutes);
 app.use('/api', consumerRoutes);
 app.use('/api', otpRoutes);
+app.use('/api/reviews', reviewRoutes);
 app.use('/sms', smsRoutes);
 
 
