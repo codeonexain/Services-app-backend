@@ -11,6 +11,7 @@ import helmet from 'helmet';
 import compression from 'compression';
 import rateLimit from 'express-rate-limit';
 import smsRoutes from './routes/smsRoutes';
+import reviewRoutes from './routes/reviewRoutes';
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -73,12 +74,14 @@ app.use((req: Request, res: Response, next: NextFunction) => {
   console.log(`${new Date().toISOString()} - ${req.method} ${req.path} - ${req.ip}`);
   next();
 });
+app.use(express.static(path.join(__dirname, '../public')));
 
 
 app.use('/api', serviceProviderRoutes);
 app.use('/api', serviceProviderSigninRoutes);
 app.use('/api', consumerRoutes);
 app.use('/api', otpRoutes);
+app.use('/api/reviews', reviewRoutes);
 app.use('/sms', smsRoutes);
 
 
@@ -138,7 +141,7 @@ app.get('/', (req: Request, res: Response) => {
 });
 
 
-app.use('*', (req: Request, res: Response) => {
+app.use(/(.*)/, (req: Request, res: Response) => {
   res.status(404).json({
     success: false,
     message: 'Endpoint not found',

@@ -11,6 +11,7 @@ import { SocketService } from './services/socket.service';
 import { MessagingService } from './services/messaging.service';
 import { setupSwagger } from './swagger';
 import path from 'path';
+import reviewRoutes from './routes/reviewRoutes';
 
 const app = express();
 const server = createServer(app);
@@ -35,6 +36,7 @@ app.use('/api', consumerRoutes);
 app.use('/api', otpRoutes);
 app.use('/api', conversationRoutes);
 app.use('/sms', smsRoutes);
+app.use('/api/reviews', reviewRoutes);
 
 // CORS middleware for localhost (will be updated to Hojaega.pk when deployed)
 app.use((req: Request, res: Response, next: NextFunction) => {

@@ -23,9 +23,70 @@
     {
       "name": "OTP",
       "description": "Request and verify one-time passwords"
+    },
+    {
+      "name": "Reviews",
+      "description": "Provider reviews and ratings"
     }
   ],
   "paths": {
+    "/api/reviews": {
+      "post": {
+        "summary": "Submit a review for a service provider",
+        "tags": ["Reviews"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/ReviewRequest" }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "Review submitted successfully" },
+          "400": { "description": "Invalid review data" }
+        }
+      }
+    },
+    "/api/reviews/provider/{id}": {
+      "get": {
+        "summary": "Get all reviews for a service provider",
+        "tags": ["Reviews"],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }
+        ],
+        "responses": {
+          "200": { "description": "List of reviews" },
+          "404": { "description": "Service provider not found" }
+        }
+      }
+    },
+    "/api/reviews/consumer/{id}": {
+      "get": {
+        "summary": "Get all reviews by a consumer",
+        "tags": ["Reviews"],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }
+        ],
+        "responses": {
+          "200": { "description": "List of reviews" },
+          "404": { "description": "Consumer not found" }
+        }
+      }
+    },
+    "/api/reviews/provider/{id}/average": {
+      "get": {
+        "summary": "Get average rating for a service provider",
+        "tags": ["Reviews"],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }
+        ],
+        "responses": {
+          "200": { "description": "Average rating" },
+          "404": { "description": "Service provider not found" }
+        }
+      }
+    },
     "/api/sp-create": {
       "post": {
         "summary": "Create a new service provider",
@@ -642,6 +703,16 @@
   },
   "components": {
     "schemas": {
+      "ReviewRequest": {
+        "type": "object",
+        "properties": {
+          "serviceProviderId": { "type": "integer", "example": 1 },
+          "consumerId": { "type": "integer", "example": 2 },
+          "rating": { "type": "integer", "minimum": 1, "maximum": 5, "example": 5 },
+          "comment": { "type": "string", "example": "Great service!" }
+        },
+        "required": ["serviceProviderId", "consumerId", "rating"]
+      },
       "ServiceProvider": {
         "type": "object",
         "properties": {
