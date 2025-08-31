@@ -26,11 +26,7 @@ model ServiceProvider {
   // Relations
   payments              ServiceProviderPayment[]
   conversations         Conversation[]
-
-  // Relation: One service provider can have many payments
-  payments ServiceProviderPayment[]
-  // Relation: One service provider can have many reviews
-  reviews Review[]
+  reviews               Review[]
 
   @@map("service_providers")
 }
@@ -59,9 +55,7 @@ model Consumer {
 
   // Relations
   conversations Conversation[]
-
-  // Relation: One consumer can have many reviews
-  reviews Review[]
+  reviews       Review[]
   @@map("consumers")
 }
 
