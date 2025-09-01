@@ -22,7 +22,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.prod
-    container_name: hojaega-backend-qa
+    container_name: backend-qa
     env_file:
       - .env.qa
     volumes:
