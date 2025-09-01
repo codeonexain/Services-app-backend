@@ -31,6 +31,13 @@ services:
       db-qa:
         condition: service_healthy
 
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5001/health"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+
   caddy-qa:
     image: caddy:latest
     container_name: hojaega_caddy_qa
