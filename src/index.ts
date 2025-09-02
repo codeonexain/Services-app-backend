@@ -6,9 +6,11 @@ import { serviceProviderSigninRoutes } from './routes/serviceProviderSignin';
 import { otpRoutes } from './routes/otpRoutes';
 import consumerRoutes from './routes/consumerRoutes';
 import { conversationRoutes, initializeConversationServices } from './routes/conversationRoutes';
+import { notificationRoutes, initializeNotificationServices } from './routes/notificationRoutes';
 import { prismaService } from './services/prisma.service';
 import { SocketService } from './services/socket.service';
 import { MessagingService } from './services/messaging.service';
+import { NotificationService } from './services/notification.service';
 import { setupSwagger } from './swagger';
 import path from 'path';
 import reviewRoutes from './routes/reviewRoutes';
@@ -21,9 +23,16 @@ const HOST = process.env.HOST || '0.0.0.0';
 // Initialize socket and messaging services
 const socketService = new SocketService(server);
 const messagingService = new MessagingService(socketService);
+const notificationService = new NotificationService(socketService);
+
+// Set notification service in messaging service
+messagingService.setNotificationService(notificationService);
 
 // Initialize conversation routes with services
 initializeConversationServices(messagingService, socketService);
+
+// Initialize notification routes with services
+initializeNotificationServices(notificationService);
 
 setupSwagger(app);
 app.use(express.json());
@@ -35,6 +44,7 @@ app.use('/api', serviceProviderSigninRoutes);
 app.use('/api', consumerRoutes);
 app.use('/api', otpRoutes);
 app.use('/api', conversationRoutes);
+app.use('/api', notificationRoutes);
 app.use('/sms', smsRoutes);
 app.use('/api/reviews', reviewRoutes);
 
@@ -123,6 +133,11 @@ app.get('/', (req: Request, res: Response) => {
         getProviderReviews: 'http://localhost:3000/api/reviews/provider/{providerId} (GET) - Get all reviews for a specific provider',
         getConsumerReviews: 'http://localhost:3000/api/reviews/consumer/{consumerId} (GET) - Get all reviews by a specific consumer',
         getAverageRating: 'http://localhost:3000/api/reviews/provider/{providerId}/average (GET) - Get average rating for a provider'
+      },
+      notificationEndpoints: {
+        getNotifications: 'http://localhost:3000/api/notifications?userId={id}&userType={type} (GET) - Get all notifications for a user',
+        deleteNotification: 'http://localhost:3000/api/notifications/{id} (DELETE) - Delete notification',
+        createNotification: 'http://localhost:3000/api/notifications/create (POST) - Create custom notification (admin/system use)'
       }
     }
   });

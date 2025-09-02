@@ -12,16 +12,35 @@ export class ReviewService {
     return prisma.review.create({ data });
   }
 
-  async getProviderReviews(serviceProviderId: number): Promise<PrismaReview[]> {
+  async getProviderReviews(serviceProviderId: number): Promise<any[]> {
     return prisma.review.findMany({
       where: { serviceProviderId },
+      include: {
+        consumer: {
+          select: {
+            id: true,
+            name: true,
+            city: true
+          }
+        }
+      },
       orderBy: { createdAt: "desc" },
     });
   }
 
-  async getConsumerReviews(consumerId: number): Promise<PrismaReview[]> {
+  async getConsumerReviews(consumerId: number): Promise<any[]> {
     return prisma.review.findMany({
       where: { consumerId },
+      include: {
+        serviceProvider: {
+          select: {
+            id: true,
+            name: true,
+            city: true,
+            skillset: true
+          }
+        }
+      },
       orderBy: { createdAt: "desc" },
     });
   }

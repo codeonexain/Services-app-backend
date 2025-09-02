@@ -253,7 +253,12 @@ Response:
     "consumerId": 2,
     "rating": 5,
     "comment": "Great service!",
-    "createdAt": "2025-08-31T10:00:00.000Z"
+    "createdAt": "2025-08-31T10:00:00.000Z",
+    "consumer": {
+      "id": 2,
+      "name": "Ahmed Ali",
+      "city": "Lahore"
+    }
   }
 ]
 ```
@@ -270,7 +275,13 @@ Response:
     "consumerId": 2,
     "rating": 5,
     "comment": "Great service!",
-    "createdAt": "2025-08-31T10:00:00.000Z"
+    "createdAt": "2025-08-31T10:00:00.000Z",
+    "serviceProvider": {
+      "id": 1,
+      "name": "John's Plumbing Service",
+      "city": "Karachi",
+      "skillset": "Plumbing, Water Heater Repair"
+    }
   }
 ]
 ```
@@ -285,9 +296,148 @@ Response:
 }
 ```
 
+### Notifications
+- `GET /api/notifications` - Get notifications for a user
+- `DELETE /api/notifications/{id}` - Delete notification
+- `POST /api/notifications/create` - Create custom notification (admin/system use)
+
 ### Health & Documentation
 - `GET /health` - Health check endpoint
 - `GET /api-docs` - API documentation (Swagger UI)
+
+---
+
+## Notification Endpoints
+
+### 1. Get Notifications
+GET `/api/notifications`
+
+Get all notifications for a user.
+
+Query Parameters:
+- `userId` (required): User ID
+- `userType` (required): User type ("service_provider" or "consumer")
+
+Example Request:
+```
+GET /api/notifications?userId=5&userType=consumer
+```
+
+Response (200):
+```json
+{
+  "success": true,
+  "data": [
+    {
+      "id": 1,
+      "recipientId": 5,
+      "recipientType": "consumer",
+      "type": "NEW_MESSAGE",
+      "title": "New message from John's Plumbing",
+      "message": "Hello, I can help you with your plumbing issue...",
+      "data": {
+        "conversationId": 123,
+        "senderId": 1,
+        "senderType": "service_provider",
+        "senderName": "John's Plumbing"
+      },
+      "status": "UNREAD",
+      "isPushed": false,
+      "createdAt": "2025-01-15T10:30:00.000Z",
+      "readAt": null
+    }
+  ],
+  "count": 1,
+  "message": "Notifications retrieved successfully"
+}
+```
+
+---
+
+### 2. Delete Notification
+DELETE `/api/notifications/{id}`
+
+Delete a specific notification.
+
+Path Parameters:
+- `id` (required): Notification ID
+
+Request Body:
+```json
+{
+  "userId": 5,
+  "userType": "consumer"
+}
+```
+
+Response (200):
+```json
+{
+  "success": true,
+  "message": "Notification deleted"
+}
+```
+
+Response (404):
+```json
+{
+  "success": false,
+  "message": "Notification not found"
+}
+```
+
+---
+
+### 3. Create Custom Notification
+POST `/api/notifications/create`
+
+Create a custom notification (admin/system use).
+
+Request Body:
+```json
+{
+  "recipientId": 5,
+  "recipientType": "consumer",
+  "title": "System Maintenance",
+  "message": "The system will be under maintenance from 2-4 AM"
+}
+```
+
+Response (201):
+```json
+{
+  "success": true,
+  "data": {
+    "id": 1,
+    "recipientId": 5,
+    "recipientType": "consumer",
+    "type": "SYSTEM_ANNOUNCEMENT",
+    "title": "System Maintenance",
+    "message": "The system will be under maintenance from 2-4 AM",
+    "data": {},
+    "status": "UNREAD",
+    "isPushed": false,
+    "createdAt": "2025-01-15T10:30:00.000Z",
+    "readAt": null
+  },
+  "message": "Notification created successfully"
+}
+```
+
+#### Notification Types
+- `NEW_MESSAGE`: New message received
+- `NEW_CONVERSATION`: New conversation started
+- `OFFER_RECEIVED`: Offer received
+- `OFFER_ACCEPTED`: Offer accepted
+- `OFFER_DECLINED`: Offer declined
+- `PAYMENT_RECEIVED`: Payment received
+- `SUBSCRIPTION_EXPIRED`: Subscription expired
+- `SYSTEM_ANNOUNCEMENT`: System-wide announcements
+
+#### Notification Status
+- `UNREAD`: Notification not yet read
+- `READ`: Notification has been read
+- `ARCHIVED`: Notification archived (not returned in queries)
 
 ---
 
