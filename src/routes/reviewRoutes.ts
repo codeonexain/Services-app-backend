@@ -13,7 +13,14 @@ router.post('/', async (req: Request, res: Response) => {
   try {
     const review = await reviewService.createReview({ serviceProviderId, consumerId, rating, comment });
     res.status(201).json(review);
-  } catch (err) {
+  } catch (err: any) {
+    // Prisma unique constraint error code is 'P2002'
+    if ((err.code === 'P2002' && Array.isArray(err.meta?.target) && err.meta.target.includes('serviceProviderId') && err.meta.target.includes('consumerId')) ||
+        (err.message && err.message.includes('duplicate key value violates unique constraint') && err.message.includes('reviews_serviceProviderId_consumerId_key'))
+    ) {
+      return res.status(400).json({ error: 'Consumer has already reviewed this provider.' });
+    }
+    console.error('Review creation error:', err);
     res.status(500).json({ error: 'Failed to submit review.' });
   }
 });

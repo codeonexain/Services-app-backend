@@ -93,15 +93,35 @@ router.get('/sp-list', async (req: Request, res: Response) => {
       orderBy: { createdAt: 'desc' }
     });
 
-    // Get conversation IDs for all service providers
-    const serviceProvidersWithConversations = await Promise.all(
-      serviceProviders.map(async (sp) => await getServiceProviderWithConversations(sp))
+    // Get conversation IDs and reviews for all service providers
+    const serviceProvidersWithDetails = await Promise.all(
+      serviceProviders.map(async (sp) => {
+        const conversations = await prismaService.getPrismaClient().conversation.findMany({
+          where: { serviceProviderId: sp.id },
+          select: { id: true }
+        });
+        const conversationIds = conversations.map(conv => conv.id);
+
+        // Get reviews for this provider
+        const reviews = await prismaService.getPrismaClient().review.findMany({
+          where: { serviceProviderId: sp.id }
+        });
+        const avgRating = reviews.length > 0 ? (reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length) : null;
+
+        return {
+          ...sp,
+          conversationId: conversationIds,
+          reviews,
+          reviewCount: reviews.length,
+          averageRating: avgRating
+        };
+      })
     );
-    
+
     res.json({
       success: true,
-      data: serviceProvidersWithConversations,
-      count: serviceProvidersWithConversations.length,
+      data: serviceProvidersWithDetails,
+      count: serviceProvidersWithDetails.length,
       message: 'Service providers retrieved successfully'
     });
   } catch (error) {
@@ -198,21 +218,52 @@ router.post('/sp-create', validateServiceProvider, async (req: TypedRequest, res
       hashedPin = await bcrypt.hash(pin, saltRounds);
     }
 
-    const serviceProvider = await prismaService.getPrismaClient().serviceProvider.create({
-      data: {
-        name,
-        city,
-        skillset,
-        contactNo: contactNo.trim(),
-        pin: hashedPin || null,
-        description: description || null,
-        experience: experience || null,
-        isActive: true,
-        status: 1, // Active subscription
-        subscriptionStartDate,
-        subscriptionEndDate
-      }
-    });
+    // Use a transaction to create both service provider and consumer atomically
+    const prisma = prismaService.getPrismaClient();
+    let serviceProvider;
+    try {
+      const result = await prisma.$transaction(async (tx) => {
+        // Create service provider
+        const sp = await tx.serviceProvider.create({
+          data: {
+            name,
+            city,
+            skillset,
+            contactNo: contactNo.trim(),
+            pin: hashedPin || '',
+            description: description || null,
+            experience: experience || null,
+            isActive: true,
+            status: 1, // Active subscription
+            subscriptionStartDate,
+            subscriptionEndDate
+          }
+        });
+        // Check if consumer already exists for this contactNo
+        const existingConsumer = await tx.consumer.findFirst({
+          where: { contactNo: contactNo.trim() }
+        });
+        if (!existingConsumer) {
+          await tx.consumer.create({
+            data: {
+              name: name.trim(),
+              city: city.trim(),
+              contactNo: contactNo.trim(),
+              pin: hashedPin ? hashedPin : ''
+            }
+          });
+        }
+        return sp;
+      });
+      serviceProvider = result;
+    } catch (transactionError) {
+      console.error('Error creating service provider and consumer atomically:', transactionError);
+      return res.status(500).json({
+        success: false,
+        message: 'Failed to create service provider and consumer accounts. Please try again.',
+        error: transactionError instanceof Error ? transactionError.message : 'Unknown error'
+      });
+    }
 
     // Get service provider with conversation IDs
     const serviceProviderWithConversations = await getServiceProviderWithConversations(serviceProvider);
