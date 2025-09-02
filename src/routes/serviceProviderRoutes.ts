@@ -218,21 +218,52 @@ router.post('/sp-create', validateServiceProvider, async (req: TypedRequest, res
       hashedPin = await bcrypt.hash(pin, saltRounds);
     }
 
-    const serviceProvider = await prismaService.getPrismaClient().serviceProvider.create({
-      data: {
-        name,
-        city,
-        skillset,
-        contactNo: contactNo.trim(),
-        pin: hashedPin || null,
-        description: description || null,
-        experience: experience || null,
-        isActive: true,
-        status: 1, // Active subscription
-        subscriptionStartDate,
-        subscriptionEndDate
-      }
-    });
+    // Use a transaction to create both service provider and consumer atomically
+    const prisma = prismaService.getPrismaClient();
+    let serviceProvider;
+    try {
+      const result = await prisma.$transaction(async (tx) => {
+        // Create service provider
+        const sp = await tx.serviceProvider.create({
+          data: {
+            name,
+            city,
+            skillset,
+            contactNo: contactNo.trim(),
+            pin: hashedPin || '',
+            description: description || null,
+            experience: experience || null,
+            isActive: true,
+            status: 1, // Active subscription
+            subscriptionStartDate,
+            subscriptionEndDate
+          }
+        });
+        // Check if consumer already exists for this contactNo
+        const existingConsumer = await tx.consumer.findFirst({
+          where: { contactNo: contactNo.trim() }
+        });
+        if (!existingConsumer) {
+          await tx.consumer.create({
+            data: {
+              name: name.trim(),
+              city: city.trim(),
+              contactNo: contactNo.trim(),
+              pin: hashedPin ? hashedPin : ''
+            }
+          });
+        }
+        return sp;
+      });
+      serviceProvider = result;
+    } catch (transactionError) {
+      console.error('Error creating service provider and consumer atomically:', transactionError);
+      return res.status(500).json({
+        success: false,
+        message: 'Failed to create service provider and consumer accounts. Please try again.',
+        error: transactionError instanceof Error ? transactionError.message : 'Unknown error'
+      });
+    }
 
     // Get service provider with conversation IDs
     const serviceProviderWithConversations = await getServiceProviderWithConversations(serviceProvider);
