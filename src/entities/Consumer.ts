@@ -4,6 +4,7 @@ export interface Consumer {
   city: string;
   contactNo: string;
   pin: string;
+  fcmToken?: string;
   createdAt?: Date;
   updatedAt?: Date;
 }
@@ -21,6 +22,7 @@ export interface ConsumerResponse {
   city: string;
   contactNo: string;
   pin: string;
+  fcmToken?: string;
   createdAt: Date;
   updatedAt: Date;
 }

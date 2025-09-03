@@ -122,7 +122,7 @@ router.post('/consumer-signin', async (req, res) => {
       timestamp: new Date().toISOString()
     });
     
-    const { contactNo, pin } = req.body;
+    const { contactNo, pin, fcmToken } = req.body;
 
     // Validate required fields
     if (!contactNo || !pin) {
@@ -164,12 +164,21 @@ router.post('/consumer-signin', async (req, res) => {
       });
     }
 
+    // Update FCM token if provided
+    if (fcmToken) {
+      await prismaService.getPrismaClient().consumer.update({
+        where: { id: consumer.id },
+        data: { fcmToken: String(fcmToken) }
+      });
+    }
+
     const response: ConsumerResponse = {
       id: consumer.id,
       name: consumer.name,
       city: consumer.city,
       contactNo: consumer.contactNo,
       pin: consumer.pin,
+      fcmToken: fcmToken || consumer.fcmToken,
       createdAt: consumer.createdAt,
       updatedAt: consumer.updatedAt
     };

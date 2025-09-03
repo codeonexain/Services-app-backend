@@ -1,5 +1,6 @@
 import { prismaService } from './prisma.service';
 import { SocketService } from './socket.service';
+import { fcmService } from './fcm.service';
 
 export interface CreateNotificationData {
   recipientId: number;
@@ -38,6 +39,17 @@ export class NotificationService {
           message: notification.message,
           data: notification.data,
           createdAt: notification.createdAt
+        }
+      });
+
+      // Send push notification via FCM
+      await this.sendPushNotification(notificationData.recipientId, notificationData.recipientType, {
+        title: notification.title,
+        message: notification.message,
+        data: {
+          notificationId: notification.id.toString(),
+          type: notification.type,
+          ...(notification.data && typeof notification.data === 'object' ? notification.data : {})
         }
       });
 
@@ -131,6 +143,54 @@ export class NotificationService {
     } catch (error) {
       console.error('Error creating message notification:', error);
       throw new Error('Failed to create message notification');
+    }
+  }
+
+  // Send push notification via FCM
+  private async sendPushNotification(
+    recipientId: number,
+    recipientType: 'service_provider' | 'consumer',
+    payload: { title: string; message: string; data?: any }
+  ) {
+    try {
+      // Get user's FCM token
+      let fcmToken: string | null = null;
+      
+      if (recipientType === 'service_provider') {
+        const serviceProvider = await prismaService.getPrismaClient().serviceProvider.findUnique({
+          where: { id: recipientId },
+          select: { fcmToken: true }
+        });
+        fcmToken = serviceProvider?.fcmToken || null;
+      } else {
+        const consumer = await prismaService.getPrismaClient().consumer.findUnique({
+          where: { id: recipientId },
+          select: { fcmToken: true }
+        });
+        fcmToken = consumer?.fcmToken || null;
+      }
+
+      // Send push notification if FCM token exists
+      if (fcmToken) {
+        const success = await fcmService.sendToDevice(fcmToken, {
+          title: payload.title,
+          body: payload.message,
+          data: payload.data ? Object.fromEntries(
+            Object.entries(payload.data).map(([key, value]) => [key, String(value)])
+          ) : {}
+        });
+
+        if (success) {
+          console.log(`Push notification sent successfully to ${recipientType} ${recipientId}`);
+        } else {
+          console.error(`Failed to send push notification to ${recipientType} ${recipientId}`);
+        }
+      } else {
+        console.log(`No FCM token found for ${recipientType} ${recipientId}`);
+      }
+    } catch (error) {
+      console.error('Error sending push notification:', error);
+      // Don't throw error to avoid breaking the main notification flow
     }
   }
 

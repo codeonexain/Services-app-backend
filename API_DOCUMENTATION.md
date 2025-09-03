@@ -1117,17 +1117,23 @@ Sign in an existing service provider using their 4-digit PIN.
 Request Body:
 ```json
 {
-  "pin": "string (required, 4 digits)"
+  "contactNo": "string (required)",
+  "pin": "string (required, 4 digits)",
+  "fcmToken": "string (optional)"
 }
 ```
 
 **Request Fields**:
+- `contactNo`: Contact number (required)
 - `pin`: 4-digit PIN code (required, exactly 4 digits 0-9)
+- `fcmToken`: Firebase Cloud Messaging token for push notifications (optional)
 
 Example Request:
 ```json
 {
-  "pin": "1234"
+  "contactNo": "+92-300-1234567",
+  "pin": "1234",
+  "fcmToken": "fcm_token_here"
 }
 ```
 
