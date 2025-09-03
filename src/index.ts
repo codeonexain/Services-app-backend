@@ -132,17 +132,17 @@ app.get('/', (req: Request, res: Response) => {
         providerReviews: 'http://localhost:3000/api/reviews/provider/{id}',
         consumerReviews: 'http://localhost:3000/api/reviews/consumer/{id}',
         providerAverage: 'http://localhost:3000/api/reviews/provider/{id}/average'
-      }
+      },
 
       notificationEndpoints: {
         getNotifications: 'http://localhost:3000/api/notifications?userId={id}&userType={type} (GET) - Get all notifications for a user',
         deleteNotification: 'http://localhost:3000/api/notifications/{id} (DELETE) - Delete notification',
         createNotification: 'http://localhost:3000/api/notifications/create (POST) - Create custom notification (admin/system use)'
-    }
       }
-    }
-  });
-});
+
+    } 
+  }); 
+}); 
 
 // Database connection and server startup
 async function startServer() {
