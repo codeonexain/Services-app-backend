@@ -1,5 +1,6 @@
 import { prismaService } from './prisma.service';
 import { SocketService } from './socket.service';
+import { NotificationService } from './notification.service';
 
 export interface CreateMessageData {
   conversationId: number;
@@ -16,7 +17,14 @@ export interface CreateConversationData {
 }
 
 export class MessagingService {
+  private notificationService: NotificationService | null = null;
+
   constructor(private socketService: SocketService) {}
+
+  // Set notification service (called from main app)
+  setNotificationService(notificationService: NotificationService) {
+    this.notificationService = notificationService;
+  }
 
   // Create a new conversation between service provider and consumer
   async createConversation(data: CreateConversationData) {
@@ -57,6 +65,21 @@ export class MessagingService {
       });
 
       console.log('MessagingService: Conversation created successfully:', conversation);
+
+      // Create notifications for new conversation
+      if (this.notificationService) {
+        try {
+          await this.notificationService.createConversationNotification(
+            conversation.id,
+            data.serviceProviderId,
+            data.consumerId
+          );
+        } catch (error) {
+          console.error('Error creating conversation notification:', error);
+          // Don't fail the conversation creation if notification fails
+        }
+      }
+
       return conversation;
     } catch (error: any) {
       console.error('MessagingService: Error creating conversation:', error);
@@ -115,6 +138,22 @@ export class MessagingService {
         : conversation.serviceProviderId;
       const otherUserType = data.senderType === 'service_provider' ? 'consumer' : 'service_provider';
 
+      // Create persistent notification
+      if (this.notificationService) {
+        try {
+          await this.notificationService.createMessageNotification(
+            data.conversationId,
+            data.senderId,
+            data.senderType,
+            data.content
+          );
+        } catch (error) {
+          console.error('Error creating message notification:', error);
+          // Don't fail the message sending if notification fails
+        }
+      }
+
+      // Send real-time socket notification
       this.socketService.sendNotification(otherUserId, otherUserType, {
         type: 'new_message_notification',
         conversationId: data.conversationId,

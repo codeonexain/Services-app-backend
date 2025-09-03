@@ -867,6 +867,14 @@ router.get('/sp/:id/conversations', async (req: Request, res: Response) => {
         serviceProvider: { isActive: true }
       },
       include: {
+        serviceProvider: {
+          select: { 
+            id: true, 
+            name: true, 
+            city: true,
+            skillset: true
+          }
+        },
         consumer: {
           select: { 
             id: true, 

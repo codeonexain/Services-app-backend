@@ -13,8 +13,10 @@ import rateLimit from 'express-rate-limit';
 import smsRoutes from './routes/smsRoutes';
 import reviewRoutes from './routes/reviewRoutes';
 import { conversationRoutes, initializeConversationServices } from './routes/conversationRoutes';
+import { notificationRoutes, initializeNotificationServices } from './routes/notificationRoutes';
 import { SocketService } from './services/socket.service';
 import { MessagingService } from './services/messaging.service';
+import { NotificationService } from './services/notification.service';
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -27,9 +29,16 @@ const server = createServer(app);
 // Initialize socket and messaging services
 const socketService = new SocketService(server);
 const messagingService = new MessagingService(socketService);
+const notificationService = new NotificationService(socketService);
+
+// Set notification service in messaging service
+messagingService.setNotificationService(notificationService);
 
 // Initialize conversation routes with services
 initializeConversationServices(messagingService, socketService);
+
+// Initialize notification routes with services
+initializeNotificationServices(notificationService);
 
 
 app.use(helmet());
@@ -97,6 +106,7 @@ app.use('/api', consumerRoutes);
 app.use('/api', otpRoutes);
 app.use('/api/reviews', reviewRoutes);
 app.use('/api', conversationRoutes);
+app.use('/api', notificationRoutes);
 app.use('/sms', smsRoutes);
 
 
@@ -166,6 +176,11 @@ app.get('/', (req: Request, res: Response) => {
         sendMessage: '/api/message (POST) - Simple API: only requires id and content',
         getMessagesSimple: '/api/messages?id={conversationId} (GET) - Fetch all messages by conversation id',
         markAsRead: '/api/conversation/{id}/read (PUT)',
+      },
+      notificationEndpoints: {
+        getNotifications: '/api/notifications?userId={id}&userType={type} (GET) - Get all notifications for a user',
+        deleteNotification: '/api/notifications/{id} (DELETE) - Delete notification',
+        createNotification: '/api/notifications/create (POST) - Create custom notification (admin/system use)'
       }
     }
   });

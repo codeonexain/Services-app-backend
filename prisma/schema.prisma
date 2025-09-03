@@ -148,3 +148,39 @@ model Message {
   @@index([senderId, senderType])
   @@map("messages")
 }
+
+// Notification system models
+enum NotificationType {
+  NEW_MESSAGE
+  NEW_CONVERSATION
+  OFFER_RECEIVED
+  OFFER_ACCEPTED
+  OFFER_DECLINED
+  PAYMENT_RECEIVED
+  SUBSCRIPTION_EXPIRED
+  SYSTEM_ANNOUNCEMENT
+}
+
+enum NotificationStatus {
+  UNREAD
+  READ
+  ARCHIVED
+}
+
+model Notification {
+  id             Int                @id @default(autoincrement())
+  recipientId    Int
+  recipientType  String             // "service_provider" or "consumer"
+  type           NotificationType
+  title          String
+  message        String
+  data           Json?              // Additional data like conversationId, messageId, etc.
+  status         NotificationStatus @default(UNREAD)
+  isPushed       Boolean            @default(false) // Whether push notification was sent
+  createdAt      DateTime           @default(now())
+  readAt         DateTime?
+
+  @@index([recipientId, recipientType, status])
+  @@index([createdAt])
+  @@map("notifications")
+}
