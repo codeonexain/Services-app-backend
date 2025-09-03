@@ -789,7 +789,7 @@ router.post('/payment-upload', upload.single('screenshot'), async (req: Request,
 // Service Provider Sign-in
 router.post('/sp-signin', async (req: Request, res: Response) => {
   try {
-    const { contactNo, pin } = req.body;
+    const { contactNo, pin, fcmToken } = req.body;
 
     if (!contactNo || !pin) {
       return res.status(400).json({
@@ -831,10 +831,23 @@ router.post('/sp-signin', async (req: Request, res: Response) => {
       });
     }
 
+    // Update FCM token if provided
+    if (fcmToken) {
+      await prismaService.getPrismaClient().serviceProvider.update({
+        where: { id: serviceProvider.id },
+        data: { fcmToken: String(fcmToken) }
+      });
+    }
+
+    const response = {
+      ...serviceProvider,
+      fcmToken: fcmToken || serviceProvider.fcmToken
+    };
+
     res.json({
       success: true,
       message: 'Service provider signed in successfully',
-      data: serviceProvider
+      data: response
     });
   } catch (error) {
     console.error('Error signing in service provider:', error);

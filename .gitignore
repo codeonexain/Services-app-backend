@@ -57,3 +57,7 @@ prisma/service_providers.db
 docker-compose.yml
 .env
 
+# Firebase
+firebase-service-account.json
+firebase-adminsdk-*.json
+
