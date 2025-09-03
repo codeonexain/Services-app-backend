@@ -114,7 +114,16 @@ router.get('/conversation', initializeServices, async (req: Request, res: Respon
             messages: {
               orderBy: { createdAt: 'desc' },
               take: parseInt(limit as string) || 50,
-              skip: (parseInt(page as string) - 1) * (parseInt(limit as string) || 50)
+              skip: (parseInt(page as string) - 1) * (parseInt(limit as string) || 50),
+              select: {
+                id: true,
+                conversationId: true,
+                senderId: true,
+                senderType: true,
+                content: true,
+                isRead: true,
+                createdAt: true
+              }
             }
           })
         }
@@ -259,18 +268,19 @@ router.put('/conversation/:id/status', initializeServices, async (req: Request, 
 
 // ===== MESSAGE MANAGEMENT =====
 
-// Simple message sending API - only requires conversation ID and content
+// Simple message sending API - requires conversation ID, content, and sender type
 router.post('/message', initializeServices, async (req: Request, res: Response) => {
   try {
     const { 
-      id,        // conversation ID
-      content    // message content
+      id,           // conversation ID
+      content,      // message content
+      senderType    // sender type: 'service_provider' or 'consumer'
     } = req.body;
 
     // Basic validation
-    if (!id || !content) {
+    if (!id || !content || !senderType) {
       return res.status(400).json({ 
-        error: 'id (conversation ID) and content are required' 
+        error: 'id (conversation ID), content, and senderType are required' 
       });
     }
 
@@ -278,6 +288,13 @@ router.post('/message', initializeServices, async (req: Request, res: Response) 
     if (typeof id !== 'number') {
       return res.status(400).json({ 
         error: 'id must be a number' 
+      });
+    }
+
+    // Validate senderType
+    if (!['service_provider', 'consumer'].includes(senderType)) {
+      return res.status(400).json({ 
+        error: 'senderType must be either "service_provider" or "consumer"' 
       });
     }
 
@@ -294,10 +311,10 @@ router.post('/message', initializeServices, async (req: Request, res: Response) 
       return res.status(404).json({ error: 'Conversation not found' });
     }
 
-    // For now, we'll use the consumer as the sender (you can modify this logic as needed)
-    // You might want to get the actual sender from authentication token or request headers
-    const senderId = conversation.consumerId;
-    const senderType = 'consumer';
+    // Determine sender ID based on senderType
+    const senderId = senderType === 'service_provider' 
+      ? conversation.serviceProviderId 
+      : conversation.consumerId;
 
     // Send message using the universal messaging service
     const message = await messagingService.sendMessage({
@@ -341,7 +358,16 @@ router.get('/messages', initializeServices, async (req: Request, res: Response) 
 
     const messages = await prismaService.getPrismaClient().message.findMany({
       where: { conversationId },
-      orderBy: { createdAt: 'asc' }
+      orderBy: { createdAt: 'asc' },
+      select: {
+        id: true,
+        conversationId: true,
+        senderId: true,
+        senderType: true,
+        content: true,
+        isRead: true,
+        createdAt: true
+      }
     });
 
     return res.json({ success: true, messages });

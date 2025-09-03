@@ -35,19 +35,40 @@ Success Response (201):
 ### Send Message (Simple)
 - Method: POST
 - URL: `/api/message`
-- Purpose: Send a message to an existing conversation using only conversation id and content.
+- Purpose: Send a message to an existing conversation using conversation id, content, and sender type.
 
 Request Body:
 ```json
 {
   "id": 123,
-  "content": "Hello, how can I help you?"
+  "content": "Hello, how can I help you?",
+  "senderType": "service_provider"
 }
 ```
 
 Notes:
 - `id` is the conversation id.
-- Other fields (senderId, senderType, messageType, metadata) are determined server-side.
+- `senderType` must be either "service_provider" or "consumer".
+- The senderId is automatically determined based on the conversation and senderType.
+- Response excludes internal fields: `messageType`, `metadata`, `updatedAt`.
+
+**Service Provider Example:**
+```json
+{
+  "id": 123,
+  "content": "I can help you with your plumbing issue. When would be a good time?",
+  "senderType": "service_provider"
+}
+```
+
+**Consumer Example:**
+```json
+{
+  "id": 123,
+  "content": "I need help with a leaky faucet",
+  "senderType": "consumer"
+}
+```
 
 Success Response (201):
 ```json
@@ -56,15 +77,72 @@ Success Response (201):
   "message": {
     "id": 456,
     "conversationId": 123,
-    "senderId": 5,
-    "senderType": "consumer",
-    "messageType": "GENERAL",
-    "content": "Hello, how can I help you?",
-    "metadata": {},
+    "senderId": 2,
+    "senderType": "service_provider",
+    "content": "I can help you with your plumbing issue. When would be a good time?",
+    "isRead": false,
     "createdAt": "2025-08-28T10:05:00.000Z"
   }
 }
 ```
+
+---
+
+## Service Provider Messaging Options
+
+Service providers have access to multiple messaging APIs for different purposes:
+
+### 1. Simple Message API
+Use the simple API above with `"senderType": "service_provider"` for basic text messages.
+
+### 2. Full Message API
+For more control, use the full messaging API:
+
+**Send General Message:**
+```json
+POST /api/message/send
+{
+  "conversationId": 123,
+  "senderId": 2,
+  "senderType": "service_provider",
+  "messageType": "GENERAL",
+  "content": "Hello, I can help you with your issue."
+}
+```
+
+**Send Offer:**
+```json
+POST /api/message/offer
+{
+  "conversationId": 123,
+  "senderId": 2,
+  "senderType": "service_provider",
+  "amount": 150,
+  "description": "Plumbing repair for leaky faucet",
+  "validityHours": 24
+}
+```
+
+**Send Charge:**
+```json
+POST /api/message/charge
+{
+  "conversationId": 123,
+  "senderId": 2,
+  "senderType": "service_provider",
+  "amount": 200,
+  "description": "Service call and parts replacement",
+  "breakdown": ["Labor: $100", "Parts: $80", "Travel: $20"]
+}
+```
+
+### 3. Message Types Available
+- `GENERAL`: Regular text messages
+- `OFFER`: Service offers with pricing
+- `CHARGE`: Service charges and billing
+- `PAYMENT`: Payment confirmations
+- `ACCEPT`: Accepting offers
+- `DECLINE`: Declining offers
 
 ---
 
@@ -88,8 +166,8 @@ Success Response (200):
       "conversationId": 123,
       "senderId": 5,
       "senderType": "consumer",
-      "messageType": "GENERAL",
       "content": "Hi",
+      "isRead": false,
       "createdAt": "2025-08-28T10:00:00.000Z"
     }
   ]
@@ -332,7 +410,6 @@ Response (200):
       "id": 1,
       "recipientId": 5,
       "recipientType": "consumer",
-      "type": "NEW_MESSAGE",
       "title": "New message from John's Plumbing",
       "message": "Hello, I can help you with your plumbing issue...",
       "data": {
@@ -343,8 +420,7 @@ Response (200):
       },
       "status": "UNREAD",
       "isPushed": false,
-      "createdAt": "2025-01-15T10:30:00.000Z",
-      "readAt": null
+      "createdAt": "2025-01-15T10:30:00.000Z"
     }
   ],
   "count": 1,
@@ -411,14 +487,12 @@ Response (201):
     "id": 1,
     "recipientId": 5,
     "recipientType": "consumer",
-    "type": "SYSTEM_ANNOUNCEMENT",
     "title": "System Maintenance",
     "message": "The system will be under maintenance from 2-4 AM",
     "data": {},
     "status": "UNREAD",
     "isPushed": false,
-    "createdAt": "2025-01-15T10:30:00.000Z",
-    "readAt": null
+    "createdAt": "2025-01-15T10:30:00.000Z"
   },
   "message": "Notification created successfully"
 }
