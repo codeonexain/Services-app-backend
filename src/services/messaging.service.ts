@@ -110,13 +110,14 @@ export class MessagingService {
           content: data.content,
           metadata: data.metadata || {}
         },
-        include: {
-          conversation: {
-            include: {
-              serviceProvider: { select: { id: true, name: true } },
-              consumer: { select: { id: true, name: true } }
-            }
-          }
+        select: {
+          id: true,
+          conversationId: true,
+          senderId: true,
+          senderType: true,
+          content: true,
+          isRead: true,
+          createdAt: true
         }
       });
 
@@ -288,13 +289,14 @@ export class MessagingService {
         orderBy: { createdAt: 'desc' },
         take: limit,
         skip: offset,
-        include: {
-          conversation: {
-            include: {
-              serviceProvider: { select: { id: true, name: true } },
-              consumer: { select: { id: true, name: true } }
-            }
-          }
+        select: {
+          id: true,
+          conversationId: true,
+          senderId: true,
+          senderType: true,
+          content: true,
+          isRead: true,
+          createdAt: true
         }
       });
 
@@ -317,7 +319,16 @@ export class MessagingService {
           consumer: { select: { id: true, name: true, city: true } },
           messages: {
             orderBy: { createdAt: 'desc' },
-            take: 1
+            take: 1,
+            select: {
+              id: true,
+              conversationId: true,
+              senderId: true,
+              senderType: true,
+              content: true,
+              isRead: true,
+              createdAt: true
+            }
           }
         },
         orderBy: { lastMessageAt: 'desc' }

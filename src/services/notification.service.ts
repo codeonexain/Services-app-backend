@@ -49,7 +49,7 @@ export class NotificationService {
         data: {
           notificationId: notification.id.toString(),
           type: notification.type,
-          ...(notification.data && typeof notification.data === 'object' ? notification.data : {})
+          ...(notification.data && typeof notification.data === 'object' && notification.data !== null ? notification.data as Record<string, any> : {})
         }
       });
 
@@ -68,6 +68,17 @@ export class NotificationService {
           recipientId: userId,
           recipientType: userType,
           status: { not: 'ARCHIVED' }
+        },
+        select: {
+          id: true,
+          recipientId: true,
+          recipientType: true,
+          title: true,
+          message: true,
+          data: true,
+          status: true,
+          isPushed: true,
+          createdAt: true
         },
         orderBy: { createdAt: 'desc' }
       });
@@ -178,6 +189,9 @@ export class NotificationService {
           data: payload.data ? Object.fromEntries(
             Object.entries(payload.data).map(([key, value]) => [key, String(value)])
           ) : {}
+        }, {
+          priority: 'high',
+          sound: 'default'
         });
 
         if (success) {

@@ -10,6 +10,7 @@ export interface FCMNotificationOptions {
   sound?: string;
   badge?: number;
   clickAction?: string;
+  priority?: 'normal' | 'high';
 }
 
 export class FCMService {
@@ -88,12 +89,16 @@ export class FCMService {
         },
         data: payload.data || {},
         android: {
+          priority: options?.priority || 'high',
           notification: {
             sound: options?.sound || 'default',
             ...(options?.clickAction && { clickAction: options.clickAction }),
           },
         },
         apns: {
+          headers: {
+            'apns-priority': options?.priority === 'high' ? '10' : '5',
+          },
           payload: {
             aps: {
               sound: options?.sound || 'default',
@@ -112,9 +117,7 @@ export class FCMService {
     }
   }
 
-  /**
-   * Send push notification to multiple devices
-   */
+  
   async sendToMultipleDevices(
     tokens: string[],
     payload: FCMNotificationPayload,
@@ -134,12 +137,16 @@ export class FCMService {
         },
         data: payload.data || {},
         android: {
+          priority: options?.priority || 'high',
           notification: {
             sound: options?.sound || 'default',
             ...(options?.clickAction && { clickAction: options.clickAction }),
           },
         },
         apns: {
+          headers: {
+            'apns-priority': options?.priority === 'high' ? '10' : '5',
+          },
           payload: {
             aps: {
               sound: options?.sound || 'default',
@@ -184,12 +191,16 @@ export class FCMService {
         },
         data: payload.data || {},
         android: {
+          priority: options?.priority || 'high',
           notification: {
             sound: options?.sound || 'default',
             ...(options?.clickAction && { clickAction: options.clickAction }),
           },
         },
         apns: {
+          headers: {
+            'apns-priority': options?.priority === 'high' ? '10' : '5',
+          },
           payload: {
             aps: {
               sound: options?.sound || 'default',
