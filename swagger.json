@@ -3,12 +3,16 @@
   "info": {
     "title": "Service Provider & Consumer API",
     "version": "1.0.0",
-    "description": "API for managing service providers and consumers (SQLite version)"
+    "description": "API for managing service providers and consumers"
   },
   "servers": [
     {
       "url": "http://localhost:3000",
       "description": "Local server"
+    },
+    {
+      "url": "https://hojaega.pk",
+      "description": "Production server"
     }
   ],
   "tags": [
@@ -700,6 +704,180 @@
         }
       }
     }
+      ,
+      "/forgot-password": {
+        "post": {
+          "summary": "Forgot password for consumer",
+          "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object"}}}},
+          "responses": {"200": {"description": "Success"}, "400": {"description": "Error"}}
+        }
+      },
+      "/consumer/{id}/conversations": {
+        "get": {
+          "summary": "Get consumer conversations",
+          "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}],
+          "responses": {"200": {"description": "Success"}, "404": {"description": "Not found"}}
+        }
+      },
+      "/conversation": {
+        "post": {
+          "summary": "Create conversation",
+          "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object"}}}},
+          "responses": {"201": {"description": "Created"}, "400": {"description": "Error"}}
+        },
+        "get": {
+          "summary": "Get conversations",
+          "responses": {"200": {"description": "Success"}}
+        }
+      },
+      "/conversation/{id}/status": {
+        "put": {
+          "summary": "Update conversation status",
+          "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}],
+          "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object"}}}},
+          "responses": {"200": {"description": "Updated"}, "400": {"description": "Error"}}
+        }
+      },
+      "/message": {
+        "post": {
+          "summary": "Send message",
+          "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object"}}}},
+          "responses": {"201": {"description": "Created"}, "400": {"description": "Error"}}
+        }
+      },
+      "/messages": {
+        "get": {
+          "summary": "Get messages",
+          "responses": {"200": {"description": "Success"}}
+        }
+      },
+      "/conversation/{id}/read": {
+        "put": {
+          "summary": "Mark conversation as read",
+          "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}],
+          "responses": {"200": {"description": "Success"}}
+        }
+      },
+      "/conversation/create": {
+        "post": {
+          "summary": "Create a new conversation",
+          "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object"}}}},
+          "responses": {"201": {"description": "Created"}, "400": {"description": "Error"}}
+        }
+      },
+      "/message/send": {
+        "post": {
+          "summary": "Send a message",
+          "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object"}}}},
+          "responses": {"201": {"description": "Created"}, "400": {"description": "Error"}}
+        }
+      },
+      "/message/offer": {
+        "post": {
+          "summary": "Send an offer message",
+          "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object"}}}},
+          "responses": {"201": {"description": "Created"}, "400": {"description": "Error"}}
+        }
+      },
+      "/message/charge": {
+        "post": {
+          "summary": "Send a charge message",
+          "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object"}}}},
+          "responses": {"201": {"description": "Created"}, "400": {"description": "Error"}}
+        }
+      },
+      "/message/payment": {
+        "post": {
+          "summary": "Send a payment message",
+          "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object"}}}},
+          "responses": {"201": {"description": "Created"}, "400": {"description": "Error"}}
+        }
+      },
+      "/message/accept-offer": {
+        "post": {
+          "summary": "Accept an offer",
+          "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object"}}}},
+          "responses": {"200": {"description": "Accepted"}, "400": {"description": "Error"}}
+        }
+      },
+      "/message/decline-offer": {
+        "post": {
+          "summary": "Decline an offer",
+          "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object"}}}},
+          "responses": {"200": {"description": "Declined"}, "400": {"description": "Error"}}
+        }
+      },
+      "/conversation/{conversationId}/messages": {
+        "get": {
+          "summary": "Get messages for a conversation",
+          "parameters": [{"name": "conversationId", "in": "path", "required": true, "schema": {"type": "string"}}],
+          "responses": {"200": {"description": "Success"}, "404": {"description": "Not found"}}
+        }
+      },
+      "/conversations/{userType}/{userId}": {
+        "get": {
+          "summary": "Get conversations for user",
+          "parameters": [
+            {"name": "userType", "in": "path", "required": true, "schema": {"type": "string"}},
+            {"name": "userId", "in": "path", "required": true, "schema": {"type": "string"}}
+          ],
+          "responses": {"200": {"description": "Success"}, "404": {"description": "Not found"}}
+        }
+      },
+      "/conversation/{conversationId}/read": {
+        "put": {
+          "summary": "Mark conversation as read",
+          "parameters": [{"name": "conversationId", "in": "path", "required": true, "schema": {"type": "string"}}],
+          "responses": {"200": {"description": "Success"}}
+        }
+      },
+      "/online-users": {
+        "get": {
+          "summary": "Get online users",
+          "responses": {"200": {"description": "Success"}}
+        }
+      },
+      "/notifications": {
+        "get": {
+          "summary": "Get notifications",
+          "responses": {"200": {"description": "Success"}}
+        }
+      },
+      "/notifications/{id}": {
+        "delete": {
+          "summary": "Delete notification",
+          "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}],
+          "responses": {"200": {"description": "Deleted"}, "404": {"description": "Not found"}}
+        }
+      },
+      "/notifications/create": {
+        "post": {
+          "summary": "Create notification",
+          "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object"}}}},
+          "responses": {"201": {"description": "Created"}, "400": {"description": "Error"}}
+        }
+      },
+      "/otp/pin-reset-request": {
+        "post": {
+          "summary": "Request OTP for pin reset",
+          "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object"}}}},
+          "responses": {"200": {"description": "Success"}, "400": {"description": "Error"}}
+        }
+      },
+      "/send": {
+        "post": {
+          "summary": "Send SMS",
+          "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object"}}}},
+          "responses": {"200": {"description": "Sent"}, "400": {"description": "Error"}}
+        }
+      },
+      "/sp/{id}/conversations": {
+        "get": {
+          "summary": "Get service provider conversations",
+          "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}],
+          "responses": {"200": {"description": "Success"}, "404": {"description": "Not found"}}
+        }
+      }
   },
   "components": {
     "schemas": {
