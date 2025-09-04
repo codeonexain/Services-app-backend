@@ -27,7 +27,6 @@ services:
       - .env.prod        # load all vars from here
     volumes:
       - screenshots:/app/screenshots
-      - ./firebase-service-account.json:/app/firebase-service-account.json
     depends_on:
       db:
         condition: service_healthy
