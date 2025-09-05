@@ -176,7 +176,18 @@ router.get('/sp-get/:id', async (req: Request, res: Response) => {
 
 router.post('/sp-create', validateServiceProvider, async (req: TypedRequest, res: Response) => {
   try {
-  const { name, city, skillset, contactNo, pin, description, experience } = req.body;
+    const { name, city, skillset, contactNo, pin, description, experience } = req.body;
+
+    // Validate skillset: max 3 skills allowed (comma-separated)
+    if (skillset) {
+      const skillsArr = skillset.split(',').map(s => s.trim()).filter(s => s);
+      if (skillsArr.length > 3) {
+        return res.status(400).json({
+          success: false,
+          message: 'You can select up to 3 services only.'
+        });
+      }
+    }
 
     // Validate 4-digit PIN
     if (pin && !/^[0-9]{4}$/.test(pin)) {
@@ -288,6 +299,17 @@ router.put('/sp-update/:id', validateServiceProvider, async (req: TypedRequest, 
   try {
     const { id } = req.params;
     const { name, city, skillset, contactNo, pin, description, experience } = req.body;
+
+    // Validate skillset: max 3 skills allowed (comma-separated)
+    if (skillset) {
+      const skillsArr = skillset.split(',').map(s => s.trim()).filter(s => s);
+      if (skillsArr.length > 3) {
+        return res.status(400).json({
+          success: false,
+          message: 'You can select up to 3 services only.'
+        });
+      }
+    }
 
     // Validate 4-digit PIN
     if (pin && !/^[0-9]{4}$/.test(pin)) {
