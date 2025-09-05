@@ -101,6 +101,8 @@ export class MessagingService {
       }
 
       // Create message
+      console.log(`Creating message with senderType: ${data.senderType}, senderId: ${data.senderId}`);
+      
       const message = await prismaService.getPrismaClient().message.create({
         data: {
           conversationId: data.conversationId,
@@ -121,6 +123,8 @@ export class MessagingService {
         }
       });
 
+      console.log(`Message created with senderType: ${message.senderType}, senderId: ${message.senderId}`);
+
       // Update conversation last message time
       await prismaService.getPrismaClient().conversation.update({
         where: { id: data.conversationId },
@@ -140,18 +144,25 @@ export class MessagingService {
       const otherUserType = data.senderType === 'service_provider' ? 'consumer' : 'service_provider';
 
       // Create persistent notification
+      console.log(`Creating notification for message from ${data.senderType} (ID: ${data.senderId}) to conversation ${data.conversationId}`);
+      console.log(`Other user ID: ${otherUserId}, Other user type: ${otherUserType}`);
+      
       if (this.notificationService) {
         try {
+          console.log('Notification service is available, creating message notification...');
           await this.notificationService.createMessageNotification(
             data.conversationId,
             data.senderId,
             data.senderType,
             data.content
           );
+          console.log('Message notification created successfully');
         } catch (error) {
           console.error('Error creating message notification:', error);
           // Don't fail the message sending if notification fails
         }
+      } else {
+        console.error('Notification service is not available!');
       }
 
       // Send real-time socket notification

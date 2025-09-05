@@ -133,6 +133,27 @@ router.delete('/notifications/:id', initializeServices, async (req: Request, res
   }
 });
 
+// Debug endpoint to check all notifications
+router.get('/notifications/debug', initializeServices, async (req: Request, res: Response) => {
+  try {
+    const allNotifications = await notificationService.getAllNotifications();
+    
+    res.json({
+      success: true,
+      data: allNotifications,
+      count: allNotifications.length,
+      message: 'All notifications retrieved for debugging'
+    });
+  } catch (error) {
+    console.error('Error getting all notifications:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Internal server error',
+      error: error instanceof Error ? error.message : 'Unknown error'
+    });
+  }
+});
+
 // Create custom notification (admin/system use)
 router.post('/notifications/create', initializeServices, async (req: Request, res: Response) => {
   try {

@@ -8,57 +8,131 @@ datasource db {
 }
 
 model ServiceProvider {
-  id                    Int                       @id @default(autoincrement())
+  id                    Int                      @id @default(autoincrement())
   name                  String
   city                  String
   skillset              String
   contactNo             String
-  pin                   String?                   // Stores hashed PIN for authentication
+  pin                   String?
   description           String?
   experience            String?
-  isActive              Boolean                   @default(true)
-  status                Int                       @default(1)
-  subscriptionStartDate DateTime                  @default(now())
+  isActive              Boolean                  @default(true)
+  status                Int                      @default(1)
+  subscriptionStartDate DateTime                 @default(now())
   subscriptionEndDate   DateTime
-  fcmToken              String?                   // Firebase Cloud Messaging token
-  createdAt             DateTime                  @default(now())
-  updatedAt             DateTime                  @updatedAt
-
-  // Relations
-  payments              ServiceProviderPayment[]
+  createdAt             DateTime                 @default(now())
+  updatedAt             DateTime                 @updatedAt
+  fcmToken              String?
   conversations         Conversation[]
   reviews               Review[]
+  payments              ServiceProviderPayment[]
 
   @@map("service_providers")
 }
 
 model ServiceProviderPayment {
-  id                Int            @id @default(autoincrement())
+  id                Int             @id @default(autoincrement())
   serviceProviderId Int
   amount            Float
-  screenshotPath    String?        // stores relative path of uploaded screenshot
-  createdAt         DateTime       @default(now())
-
-  // Relation: Payment belongs to one service provider
+  screenshotPath    String?
+  createdAt         DateTime        @default(now())
   serviceProvider   ServiceProvider @relation(fields: [serviceProviderId], references: [id])
 
   @@map("service_provider_payments")
 }
 
 model Consumer {
-  id        Int      @id @default(autoincrement())
-  name      String
-  city      String
-  contactNo String   // Stores user's phone number for authentication
-  pin       String
-  fcmToken  String?  // Firebase Cloud Messaging token
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  // Relations
+  id            Int            @id @default(autoincrement())
+  name          String
+  city          String
+  pin           String
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  contactNo     String
+  fcmToken      String?
   conversations Conversation[]
   reviews       Review[]
+
   @@map("consumers")
+}
+
+model Review {
+  id                Int             @id @default(autoincrement())
+  serviceProviderId Int
+  consumerId        Int
+  rating            Int
+  comment           String?
+  createdAt         DateTime        @default(now())
+  consumer          Consumer        @relation(fields: [consumerId], references: [id])
+  serviceProvider   ServiceProvider @relation(fields: [serviceProviderId], references: [id])
+
+  @@unique([serviceProviderId, consumerId])
+  @@map("reviews")
+}
+
+model OtpCode {
+  id         Int        @id @default(autoincrement())
+  contactNo  String
+  purpose    OtpPurpose
+  codeHash   String
+  expiresAt  DateTime
+  createdAt  DateTime   @default(now())
+  consumedAt DateTime?
+  attempts   Int        @default(0)
+
+  @@index([contactNo, purpose, expiresAt])
+  @@map("otp_codes")
+}
+
+model Conversation {
+  id                Int                @id @default(autoincrement())
+  serviceProviderId Int
+  consumerId        Int
+  status            ConversationStatus @default(ACTIVE)
+  lastMessageAt     DateTime           @default(now())
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+  consumer          Consumer           @relation(fields: [consumerId], references: [id])
+  serviceProvider   ServiceProvider    @relation(fields: [serviceProviderId], references: [id])
+  messages          Message[]
+
+  @@unique([serviceProviderId, consumerId])
+  @@map("conversations")
+}
+
+model Message {
+  id             Int          @id @default(autoincrement())
+  conversationId Int
+  senderId       Int
+  senderType     String
+  messageType    MessageType  @default(GENERAL)
+  content        String
+  metadata       Json?
+  isRead         Boolean      @default(false)
+  createdAt      DateTime     @default(now())
+  conversation   Conversation @relation(fields: [conversationId], references: [id])
+
+  @@index([conversationId, createdAt])
+  @@index([senderId, senderType])
+  @@map("messages")
+}
+
+model Notification {
+  id            Int                @id @default(autoincrement())
+  recipientId   Int
+  recipientType String
+  type          NotificationType
+  title         String
+  message       String
+  data          Json?
+  status        NotificationStatus @default(UNREAD)
+  isPushed      Boolean            @default(false)
+  createdAt     DateTime           @default(now())
+  readAt        DateTime?
+
+  @@index([recipientId, recipientType, status])
+  @@index([createdAt])
+  @@map("notifications")
 }
 
 enum OtpPurpose {
@@ -68,36 +142,6 @@ enum OtpPurpose {
   PIN_RESET
 }
 
-model Review {
-  id                Int      @id @default(autoincrement())
-  serviceProviderId Int
-  consumerId        Int
-  rating            Int      // 1-5 stars
-  comment           String?
-  createdAt         DateTime @default(now())
-
-  serviceProvider   ServiceProvider @relation(fields: [serviceProviderId], references: [id])
-  consumer          Consumer        @relation(fields: [consumerId], references: [id])
-
-  @@unique([serviceProviderId, consumerId])
-  @@map("reviews")
-}
-
-model OtpCode {
-  id         Int         @id @default(autoincrement())
-  contactNo  String
-  purpose    OtpPurpose
-  codeHash   String
-  expiresAt  DateTime
-  createdAt  DateTime    @default(now())
-  consumedAt DateTime?
-  attempts   Int         @default(0)
-
-  @@index([contactNo, purpose, expiresAt])
-  @@map("otp_codes")
-}
-
-// New models for messaging system
 enum MessageType {
   OFFER
   ACCEPT
@@ -114,44 +158,6 @@ enum ConversationStatus {
   CANCELLED
 }
 
-model Conversation {
-  id                Int                 @id @default(autoincrement())
-  serviceProviderId Int
-  consumerId        Int
-  status            ConversationStatus  @default(ACTIVE)
-  lastMessageAt     DateTime            @default(now())
-  createdAt         DateTime            @default(now())
-  updatedAt         DateTime            @updatedAt
-
-  // Relations
-  serviceProvider   ServiceProvider     @relation(fields: [serviceProviderId], references: [id])
-  consumer          Consumer            @relation(fields: [consumerId], references: [id])
-  messages          Message[]
-
-  @@unique([serviceProviderId, consumerId])
-  @@map("conversations")
-}
-
-model Message {
-  id             Int         @id @default(autoincrement())
-  conversationId Int
-  senderId       Int
-  senderType     String      // "service_provider" or "consumer"
-  messageType    MessageType @default(GENERAL)
-  content        String
-  metadata       Json?       // For storing additional data like offer amount, charges, etc.
-  isRead         Boolean     @default(false)
-  createdAt      DateTime    @default(now())
-
-  // Relations
-  conversation   Conversation @relation(fields: [conversationId], references: [id])
-
-  @@index([conversationId, createdAt])
-  @@index([senderId, senderType])
-  @@map("messages")
-}
-
-// Notification system models
 enum NotificationType {
   NEW_MESSAGE
   NEW_CONVERSATION
@@ -167,22 +173,4 @@ enum NotificationStatus {
   UNREAD
   READ
   ARCHIVED
-}
-
-model Notification {
-  id             Int                @id @default(autoincrement())
-  recipientId    Int
-  recipientType  String             // "service_provider" or "consumer"
-  type           NotificationType
-  title          String
-  message        String
-  data           Json?              // Additional data like conversationId, messageId, etc.
-  status         NotificationStatus @default(UNREAD)
-  isPushed       Boolean            @default(false) // Whether push notification was sent
-  createdAt      DateTime           @default(now())
-  readAt         DateTime?
-
-  @@index([recipientId, recipientType, status])
-  @@index([createdAt])
-  @@map("notifications")
 }
