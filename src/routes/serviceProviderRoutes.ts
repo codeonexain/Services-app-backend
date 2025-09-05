@@ -108,8 +108,10 @@ router.get('/sp-list', async (req: Request, res: Response) => {
         });
         const avgRating = reviews.length > 0 ? (reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length) : null;
 
+        // Return skillset as array
         return {
           ...sp,
+          skillset: sp.skillset ? sp.skillset.split(',').map((s: string) => s.trim()).filter((s: string) => s) : [],
           conversationId: conversationIds,
           reviews,
           reviewCount: reviews.length,
@@ -157,8 +159,12 @@ router.get('/sp-get/:id', async (req: Request, res: Response) => {
     }
 
     // Get service provider with conversation IDs
-    const serviceProviderWithConversations = await getServiceProviderWithConversations(serviceProvider);
-    
+    let serviceProviderWithConversations = await getServiceProviderWithConversations(serviceProvider);
+    // Convert skillset to array
+    serviceProviderWithConversations = {
+      ...serviceProviderWithConversations,
+      skillset: serviceProviderWithConversations.skillset ? serviceProviderWithConversations.skillset.split(',').map((s: string) => s.trim()).filter((s: string) => s) : []
+    };
     res.json({
       success: true,
       data: serviceProviderWithConversations
@@ -455,10 +461,15 @@ router.post('/sp-filter', async (req: FilterRequest, res: Response) => {
       return matchesCity && matchesSkillset && matchesExperience && matchesName && matchesSearch;
     });
     
+    // Convert skillset to array for each filtered provider
+    const filteredProvidersWithSkillsetArray = filteredProviders.map((provider: any) => ({
+      ...provider,
+      skillset: provider.skillset ? provider.skillset.split(',').map((s: string) => s.trim()).filter((s: string) => s) : []
+    }));
     res.json({
       success: true,
-      data: filteredProviders,
-      count: filteredProviders.length,
+      data: filteredProvidersWithSkillsetArray,
+      count: filteredProvidersWithSkillsetArray.length,
       message: 'Filtered service providers retrieved successfully'
     });
   } catch (error) {
