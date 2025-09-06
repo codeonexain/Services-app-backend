@@ -29,18 +29,7 @@ export class NotificationService {
         }
       });
 
-      // Send real-time notification via socket
-      this.socketService.sendNotification(notificationData.recipientId, notificationData.recipientType, {
-        type: 'notification',
-        notification: {
-          id: notification.id,
-          type: notification.type,
-          title: notification.title,
-          message: notification.message,
-          data: notification.data,
-          createdAt: notification.createdAt
-        }
-      });
+  // ...removed socket notification for message events...
 
       // Send push notification via FCM
       await this.sendPushNotification(notificationData.recipientId, notificationData.recipientType, {
