@@ -1,4 +1,6 @@
 import express from 'express';
+import cron from 'node-cron';
+import { PrismaClient } from '@prisma/client';
 import { Request, Response, NextFunction } from 'express';
 import { serviceProviderRoutes } from './routes/serviceProviderRoutes';
 import { serviceProviderSigninRoutes } from './routes/serviceProviderSignin';
@@ -19,6 +21,21 @@ import { MessagingService } from './services/messaging.service';
 import { NotificationService } from './services/notification.service';
 
 const app = express();
+const prisma = new PrismaClient();
+
+// Schedule OTP cleanup every hour
+cron.schedule('15 19 * * *', async () => {
+  const now = new Date();
+  const result = await prisma.otpCode.deleteMany({
+    where: {
+      expiresAt: { lt: now },
+      consumedAt: null,
+    },
+  });
+  if (result.count > 0) {
+    console.log(`[OTP Cleanup] Deleted ${result.count} expired OTP codes at ${now.toISOString()}`);
+  }
+});
 const PORT = process.env.PORT || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
 
