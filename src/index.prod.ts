@@ -24,12 +24,11 @@ const app = express();
 const prisma = new PrismaClient();
 
 // Schedule OTP cleanup every day at 8 PM
-cron.schedule('* * * * *', async () => {
+cron.schedule('15 20 * * *', async () => {
   const now = new Date();
   const result = await prisma.otpCode.deleteMany({
     where: {
-      expiresAt: { lt: now },
-      consumedAt: null,
+      expiresAt: { lt: now }
     },
   });
   if (result.count > 0) {
