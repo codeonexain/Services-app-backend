@@ -62,11 +62,11 @@ model Consumer {
 model Review {
   id                Int             @id @default(autoincrement())
   serviceProviderId Int
-  consumerId        Int
+  consumerId        Int?
   rating            Int
   comment           String?
   createdAt         DateTime        @default(now())
-  consumer          Consumer        @relation(fields: [consumerId], references: [id])
+  consumer          Consumer?        @relation(fields: [consumerId], references: [id], onDelete: SetNull)
   serviceProvider   ServiceProvider @relation(fields: [serviceProviderId], references: [id])
 
   @@unique([serviceProviderId, consumerId])
