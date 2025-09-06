@@ -63,16 +63,20 @@ export class NotificationService {
   // Get notifications for a user
   async getUserNotifications(userId: number, userType: 'service_provider' | 'consumer') {
     try {
+      console.log(`Getting notifications for userId: ${userId}, userType: ${userType}`);
+      
       const notifications = await prismaService.getPrismaClient().notification.findMany({
         where: {
           recipientId: userId,
           recipientType: userType,
-          status: { not: 'ARCHIVED' }
+          status: { not: 'ARCHIVED' },
+          type: { not: 'NEW_CONVERSATION' } // Exclude conversation creation notifications
         },
         select: {
           id: true,
           recipientId: true,
           recipientType: true,
+          type: true,
           title: true,
           message: true,
           data: true,
@@ -83,10 +87,38 @@ export class NotificationService {
         orderBy: { createdAt: 'desc' }
       });
 
+      console.log(`Found ${notifications.length} notifications for userId: ${userId}, userType: ${userType}`);
+      console.log('Notifications:', notifications.map(n => ({ id: n.id, recipientId: n.recipientId, recipientType: n.recipientType, type: n.type, title: n.title })));
+
       return notifications;
     } catch (error) {
       console.error('Error getting user notifications:', error);
       throw new Error('Failed to get notifications');
+    }
+  }
+
+  // Debug method to check all notifications in database
+  async getAllNotifications() {
+    try {
+      const allNotifications = await prismaService.getPrismaClient().notification.findMany({
+        select: {
+          id: true,
+          recipientId: true,
+          recipientType: true,
+          type: true,
+          title: true,
+          message: true,
+          status: true,
+          createdAt: true
+        },
+        orderBy: { createdAt: 'desc' }
+      });
+
+      console.log('All notifications in database:', allNotifications);
+      return allNotifications;
+    } catch (error) {
+      console.error('Error getting all notifications:', error);
+      throw new Error('Failed to get all notifications');
     }
   }
 
@@ -119,6 +151,8 @@ export class NotificationService {
   // Create notification for new message
   async createMessageNotification(conversationId: number, senderId: number, senderType: 'service_provider' | 'consumer', messageContent: string) {
     try {
+      console.log(`createMessageNotification called: conversationId=${conversationId}, senderId=${senderId}, senderType=${senderType}`);
+      
       // Get conversation details
       const conversation = await prismaService.getPrismaClient().conversation.findUnique({
         where: { id: conversationId },
@@ -129,16 +163,26 @@ export class NotificationService {
       });
 
       if (!conversation) {
+        console.error('Conversation not found for ID:', conversationId);
         throw new Error('Conversation not found');
       }
+
+      console.log('Conversation found:', { 
+        serviceProviderId: conversation.serviceProviderId, 
+        consumerId: conversation.consumerId,
+        serviceProviderName: conversation.serviceProvider.name,
+        consumerName: conversation.consumer.name
+      });
 
       // Determine recipient
       const recipientId = senderType === 'service_provider' ? conversation.consumerId : conversation.serviceProviderId;
       const recipientType = senderType === 'service_provider' ? 'consumer' : 'service_provider';
       const senderName = senderType === 'service_provider' ? conversation.serviceProvider.name : conversation.consumer.name;
 
+      console.log(`Creating notification: recipientId=${recipientId}, recipientType=${recipientType}, senderName=${senderName}`);
+
       // Create notification
-      return await this.createNotification({
+      const notification = await this.createNotification({
         recipientId,
         recipientType,
         type: 'NEW_MESSAGE',
@@ -151,6 +195,9 @@ export class NotificationService {
           senderName
         }
       });
+
+      console.log('Notification created successfully:', notification.id);
+      return notification;
     } catch (error) {
       console.error('Error creating message notification:', error);
       throw new Error('Failed to create message notification');

@@ -316,6 +316,8 @@ router.post('/message', initializeServices, async (req: Request, res: Response) 
       ? conversation.serviceProviderId 
       : conversation.consumerId;
 
+    console.log(`Conversation route - senderType: ${senderType}, senderId: ${senderId}, serviceProviderId: ${conversation.serviceProviderId}, consumerId: ${conversation.consumerId}`);
+
     // Send message using the universal messaging service
     const message = await messagingService.sendMessage({
       conversationId: id,
@@ -369,6 +371,13 @@ router.get('/messages', initializeServices, async (req: Request, res: Response) 
         createdAt: true
       }
     });
+
+    console.log(`Messages for conversation ${conversationId}:`, messages.map(m => ({
+      id: m.id,
+      senderId: m.senderId,
+      senderType: m.senderType,
+      content: m.content.substring(0, 50) + '...'
+    })));
 
     return res.json({ success: true, messages });
   } catch (error: any) {
