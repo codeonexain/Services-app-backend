@@ -17,8 +17,7 @@ export const productionConfig = {
   // CORS configuration for Hojaega.pk (Production)
   cors: {
     origin: [
-      'https://Hojaega.pk',
-      'https://www.Hojaega.pk'
+      'https://hojaega.pk'
     ],
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],

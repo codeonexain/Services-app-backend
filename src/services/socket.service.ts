@@ -15,7 +15,7 @@ export class SocketService {
   constructor(server: HTTPServer) {
     this.io = new SocketIOServer(server, {
       cors: {
-        origin: ["http://localhost:3000", "http://127.0.0.1:3000"],
+        origin: ["https://hojaega.pk"],
         methods: ["GET", "POST"],
         credentials: true
       }
