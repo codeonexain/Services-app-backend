@@ -42,6 +42,7 @@
     "firebase-admin": "^13.5.0",
     "helmet": "^7.1.0",
     "multer": "^2.0.2",
+    "node-cron": "^4.2.1",
     "reflect-metadata": "^0.2.2",
     "swagger-ui-express": "^5.0.1",
     "typeorm": "^0.3.25",
