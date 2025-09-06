@@ -23,8 +23,8 @@ import { NotificationService } from './services/notification.service';
 const app = express();
 const prisma = new PrismaClient();
 
-// Schedule OTP cleanup every hour
-cron.schedule('15 19 * * *', async () => {
+// Schedule OTP cleanup every day at 8 PM
+cron.schedule('0 20 * * *', async () => {
   const now = new Date();
   const result = await prisma.otpCode.deleteMany({
     where: {
