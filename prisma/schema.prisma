@@ -23,6 +23,8 @@ model ServiceProvider {
   createdAt             DateTime                 @default(now())
   updatedAt             DateTime                 @updatedAt
   fcmToken              String?
+  consumerId            Int?                     @unique          // Link to Consumer if user has both accounts
+  consumer              Consumer?                @relation(fields: [consumerId], references: [id])
   conversations         Conversation[]
   reviews               Review[]
   payments              ServiceProviderPayment[]
@@ -52,6 +54,7 @@ model Consumer {
   fcmToken      String?
   conversations Conversation[]
   reviews       Review[]
+  serviceProvider ServiceProvider?
 
   @@map("consumers")
 }
