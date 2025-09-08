@@ -87,6 +87,7 @@ if (!fs.existsSync(screenshotsDir)) {
 app.use((req: Request, res: Response, next: NextFunction) => {
   const allowedOrigins = [
     'https://hojaega.pk',
+    'https://qa.hojaega.pk',
     'https://www.hojaega.pk',
     'http://localhost:3000',
     'http://127.0.0.1:3000'
