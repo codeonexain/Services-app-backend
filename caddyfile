@@ -3,5 +3,5 @@ hojaega.pk {
 }
 
 qa.hojaega.pk {
-    reverse_proxy backend-qa:8080
+    reverse_proxy backend-qa:5001
 }

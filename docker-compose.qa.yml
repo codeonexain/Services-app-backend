@@ -17,6 +17,8 @@ services:
       start_period: 30s
     ports:
       - "5433:5432"
+    networks:
+      - qa_net
 
   backend-qa:
     build:
@@ -37,6 +39,8 @@ services:
       timeout: 3s
       retries: 3
       start_period: 5s
+    networks:
+      - qa_net
 
   caddy-qa:
     image: caddy:latest
@@ -51,9 +55,16 @@ services:
       - caddy_config_qa:/config
     depends_on:
       - backend-qa
+    networks:
+      - qa_net
+
 
 volumes:
   pgdata-qa:
   screenshots:
   caddy_data_qa:
   caddy_config_qa:
+
+networks:
+  qa_net:
+    driver: bridge
