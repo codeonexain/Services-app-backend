@@ -51,4 +51,4 @@ HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
 
 
 # Start the application after DB is ready
-CMD sh -c "npx wait-on tcp:db:5432 && npx prisma migrate deploy && node dist/index.prod.js"
+CMD sh -c "npx wait-on tcp:${DB_HOST}:5432 && npx prisma migrate deploy && node dist/index.prod.js"

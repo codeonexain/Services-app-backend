@@ -35,6 +35,9 @@ services:
         condition: service_healthy
     networks:
       - prod_net
+    environment:
+      - DB_HOST=db
+      - HEALTHCHECK_PORT=3000
 
 
   caddy:
