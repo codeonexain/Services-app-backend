@@ -32,13 +32,6 @@ services:
     depends_on:
       db-qa:
         condition: service_healthy
-
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:4000/health || exit 1"]
-      interval: 30s
-      timeout: 5s
-      retries: 5
-      start_period: 10s
     networks:
       - qa_net
 
