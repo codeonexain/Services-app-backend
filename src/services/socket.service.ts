@@ -60,7 +60,12 @@ export class SocketService {
           // Join user-specific room
           socket.join(`${data.userType}_${data.userId}`);
           
-          socket.emit('authenticated', { message: 'Successfully authenticated' });
+          socket.emit('authenticated', { 
+            success: true,
+            userId: data.userId,
+            userType: data.userType,
+            message: 'Successfully authenticated' 
+          });
           console.log(`User authenticated: ${data.userType} ${data.userId}`);
         } catch (error) {
           console.error('Authentication error:', error);
@@ -78,6 +83,59 @@ export class SocketService {
       socket.on('leave_conversation', (conversationId: number) => {
         socket.leave(`conversation_${conversationId}`);
         console.log(`User left conversation: ${conversationId}`);
+      });
+
+      // Handle message sending
+      socket.on('send_message', (data: { conversationId: number; content: string; senderType: string }) => {
+        console.log(`Message received via socket:`, data);
+        // Forward to conversation room
+        socket.to(`conversation_${data.conversationId}`).emit('new_message', {
+          type: 'new_message',
+          message: {
+            conversationId: data.conversationId,
+            content: data.content,
+            senderType: data.senderType,
+            senderId: this.connectedUsers.get(socket.id)?.userId,
+            createdAt: new Date().toISOString()
+          }
+        });
+      });
+
+      // Handle typing indicators
+      socket.on('typing', (data: { conversationId: number; isTyping: boolean }) => {
+        console.log(`User typing in conversation ${data.conversationId}: ${data.isTyping}`);
+        const user = this.connectedUsers.get(socket.id);
+        if (user) {
+          socket.to(`conversation_${data.conversationId}`).emit('user_typing', {
+            type: 'typing',
+            conversationId: data.conversationId,
+            userId: user.userId,
+            userType: user.userType,
+            isTyping: data.isTyping
+          });
+        }
+      });
+
+      // Handle typing stop
+      socket.on('typing_stop', (data: { conversationId: number }) => {
+        console.log(`User stopped typing in conversation ${data.conversationId}`);
+        const user = this.connectedUsers.get(socket.id);
+        if (user) {
+          socket.to(`conversation_${data.conversationId}`).emit('user_typing', {
+            type: 'typing_stop',
+            conversationId: data.conversationId,
+            userId: user.userId,
+            userType: user.userType,
+            isTyping: false
+          });
+        }
+      });
+
+      // Handle joining user room
+      socket.on('join_user_room', (data: { userId: number; userType: string }) => {
+        const roomName = `${data.userType}_${data.userId}`;
+        socket.join(roomName);
+        console.log(`User ${socket.id} joined user room: ${roomName}`);
       });
 
       // Handle disconnect
