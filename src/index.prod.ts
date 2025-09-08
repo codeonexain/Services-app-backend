@@ -141,7 +141,7 @@ app.get('/health', (req: Request, res: Response) => {
 app.get('/', (req: Request, res: Response) => {
   res.json({
     message: 'Welcome to Service Provider API',
-    domain: 'https://hojaega.pk (Production)',
+    domains: ['https://hojaega.pk (Production)', 'https://qa.hojaega.pk (QA)'],
     version: process.env.npm_package_version || '1.0.0',
     endpoints: {
       health: '/health',
