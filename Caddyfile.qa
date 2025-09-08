@@ -1,7 +1,3 @@
-hojaega.pk {
-    reverse_proxy backend:3000
-}
-
 qa.hojaega.pk {
     reverse_proxy backend-qa:5001
 }

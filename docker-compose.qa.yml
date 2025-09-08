@@ -50,7 +50,7 @@ services:
       - "8080:80"
       - "8443:443"
     volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile
+      - ./Caddyfile.qa:/etc/caddy/Caddyfile
       - caddy_data_qa:/data
       - caddy_config_qa:/config
     depends_on:
