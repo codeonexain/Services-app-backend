@@ -35,6 +35,8 @@ services:
         condition: service_healthy
     networks:
       - qa_net
+    environment:
+      - HEALTHCHECK_PORT=4000
 
   caddy-qa:
     image: caddy:latest

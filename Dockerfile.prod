@@ -45,8 +45,10 @@ EXPOSE 3000
 RUN apk add --no-cache curl
 
 # Health check
+ENV HEALTHCHECK_PORT=3000
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
-  CMD curl -f http://localhost:3000/health || exit 1
+  CMD curl -f http://localhost:${HEALTHCHECK_PORT}/health || exit 1
+
 
 # Start the application after DB is ready
 CMD sh -c "npx wait-on tcp:db:5432 && npx prisma migrate deploy && node dist/index.prod.js"
