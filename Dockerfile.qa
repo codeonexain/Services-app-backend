@@ -1,0 +1,28 @@
+# Stage 2: QA runtime
+FROM node:20-alpine
+WORKDIR /app
+
+# Copy only necessary artifacts
+COPY --from=build /app/package*.json ./
+COPY --from=build /app/dist ./dist
+COPY --from=build /app/screenshots ./screenshots
+COPY --from=build /app/prisma ./prisma
+COPY --from=build /app/swagger.json ./swagger.json
+
+# Install prod dependencies only
+RUN npm ci --omit=dev
+
+# Install curl + wait-on for health/migrations
+RUN apk add --no-cache curl \
+    && npm install -g wait-on
+
+ENV NODE_ENV=qa
+EXPOSE 4000
+
+# Health check (every 30s instead of 1h)
+ENV HEALTHCHECK_PORT=4000
+HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
+  CMD curl -f http://localhost:${HEALTHCHECK_PORT}/health || exit 1
+
+# Start the application after DB is ready
+CMD sh -c "wait-on tcp:${DB_HOST}:5432 && npx prisma migrate deploy && node dist/index.prod.js"
