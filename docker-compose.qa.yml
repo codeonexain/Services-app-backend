@@ -18,7 +18,7 @@ services:
     ports:
       - "5433:5432"
     networks:
-      - qa_net
+      - hojaega_net
 
   backend-qa:
     build:
@@ -34,7 +34,7 @@ services:
       db-qa:
         condition: service_healthy
     networks:
-      - qa_net
+      - hojaega_net
     environment:
       - DB_HOST=db-qa
       - HEALTHCHECK_PORT=4000

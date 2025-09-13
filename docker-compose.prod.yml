@@ -18,7 +18,7 @@ services:
     ports:
       - "5432:5432"
     networks:
-      - prod_net
+      - hojaega_net
 
   backend:
     build:
@@ -34,7 +34,7 @@ services:
       db:
         condition: service_healthy
     networks:
-      - prod_net
+      - hojaega_net
     environment:
       - DB_HOST=db
       - HEALTHCHECK_PORT=3000
@@ -54,7 +54,7 @@ services:
     depends_on:
       - backend
     networks:
-      - prod_net
+      - hojaega_net
 
 
 volumes:
