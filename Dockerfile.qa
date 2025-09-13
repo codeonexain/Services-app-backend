@@ -2,6 +2,27 @@
 FROM node:20-alpine AS build
 WORKDIR /app
 
+# Copy package files
+COPY package*.json ./
+
+# Install all dependencies (dev + prod) for build
+RUN npm ci
+
+# Copy prisma folder first (to make sure schema.prisma exists early)
+COPY prisma ./prisma
+
+# Copy the rest of the app and swagger.json
+COPY . .
+
+# Generate Prisma client
+RUN npx prisma generate
+
+# Build the application (TypeScript compile)
+RUN npm run build
+
+# Create screenshots directory
+RUN mkdir -p screenshots
+
 # Stage 2: QA runtime
 FROM node:20-alpine
 WORKDIR /app
