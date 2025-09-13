@@ -9,7 +9,7 @@ const router = express.Router();
 // Create consumer
 router.post('/consumer-create', async (req, res) => {
   try {
-    const { name, city, contactNo, pin }: CreateConsumerDto = req.body;
+    const { name, city, contactNo, pin, fcmToken }: CreateConsumerDto & { fcmToken?: string } = req.body;
 
     // Validate required fields
     if (!name || !city || !contactNo || !pin) {
@@ -84,7 +84,8 @@ router.post('/consumer-create', async (req, res) => {
         name: name.trim(),
         city: city.trim(),
         contactNo: contactNo.trim(),
-        pin: hashedPin
+        pin: hashedPin,
+        ...(fcmToken ? { fcmToken: String(fcmToken) } : {})
       }
     });
 

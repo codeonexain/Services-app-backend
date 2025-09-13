@@ -65,6 +65,7 @@ interface ServiceProviderRequestBody {
   pin?: string; // plain pin from frontend, will be hashed
   description?: string;
   experience?: string;
+  fcmToken?: string;
 }
 
 
@@ -182,7 +183,7 @@ router.get('/sp-get/:id', async (req: Request, res: Response) => {
 
 router.post('/sp-create', validateServiceProvider, async (req: TypedRequest, res: Response) => {
   try {
-    const { name, city, skillset, contactNo, pin, description, experience } = req.body;
+    const { name, city, skillset, contactNo, pin, description, experience, fcmToken } = req.body;
 
     // Validate skillset: max 3 skills allowed (comma-separated)
     if (skillset) {
@@ -253,7 +254,8 @@ router.post('/sp-create', validateServiceProvider, async (req: TypedRequest, res
             isActive: true,
             status: 1, // Active subscription
             subscriptionStartDate,
-            subscriptionEndDate
+            subscriptionEndDate,
+            ...(fcmToken ? { fcmToken: String(fcmToken) } : {})
           }
         });
         // Check if consumer already exists for this contactNo
