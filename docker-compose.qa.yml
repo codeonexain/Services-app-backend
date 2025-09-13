@@ -48,5 +48,5 @@ volumes:
   caddy_config_qa:
 
 networks:
-  qa_net:
+  hojaega_net:
     driver: bridge

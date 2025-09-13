@@ -64,7 +64,7 @@ volumes:
   caddy_config:
 
 networks:
-  prod_net:
+  hojaega_net:
     driver: bridge
 
 
