@@ -5,3 +5,8 @@ hojaega.pk {
 qa.hojaega.pk {
     reverse_proxy backend-qa:4000
 }
+
+atveriton.com, www.atveriton.com {
+    encode zstd gzip
+    reverse_proxy atveriton-frontend:3000
+}
