@@ -1,3 +1,7 @@
+{
+    email kamranbasheer23@gmail.com
+}
+
 hojaega.pk {
     reverse_proxy backend:3000
 }
