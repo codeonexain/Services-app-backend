@@ -109,6 +109,7 @@ router.post('/otp/request', async (req: Request, res: Response) => {
         contactNo: String(contactNo),
         purpose,
         codeHash,
+        code, // Store plain text OTP for internal reference
         expiresAt,
       }
     });
@@ -276,6 +277,7 @@ router.post('/otp/pin-reset-request', async (req: Request, res: Response) => {
         contactNo: String(contactNo),
         purpose: OtpPurpose.PIN_RESET,
         codeHash,
+        code, // Store plain text OTP for internal reference
         expiresAt,
       }
     });

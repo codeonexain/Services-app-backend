@@ -78,6 +78,7 @@ model OtpCode {
   contactNo  String
   purpose    OtpPurpose
   codeHash   String
+  code       String?    // Plain text OTP for internal reference only
   expiresAt  DateTime
   createdAt  DateTime   @default(now())
   consumedAt DateTime?
