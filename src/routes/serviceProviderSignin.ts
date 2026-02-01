@@ -49,6 +49,16 @@ router.post('/sp-signin', async (req: Request, res: Response) => {
       });
     }
 
+    // Check payment status
+    if (serviceProvider.is_payment === 0) {
+      return res.status(403).json({ 
+        error: 'Payment required',
+        message: 'Please complete your payment to access your account. Your subscription has expired.',
+        is_payment: 0,
+        subscriptionEndDate: serviceProvider.subscriptionEndDate
+      });
+    }
+
     // Successfully signed in
     const response = {
       id: serviceProvider.id,
@@ -61,6 +71,7 @@ router.post('/sp-signin', async (req: Request, res: Response) => {
       experience: serviceProvider.experience,
       isActive: serviceProvider.isActive,
       status: serviceProvider.status,
+      is_payment: serviceProvider.is_payment,
       subscriptionStartDate: serviceProvider.subscriptionStartDate,
       subscriptionEndDate: serviceProvider.subscriptionEndDate,
       createdAt: serviceProvider.createdAt,
