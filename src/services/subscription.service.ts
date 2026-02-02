@@ -1,4 +1,6 @@
 import { prismaService } from './prisma.service';
+import { NotificationService } from './notification.service';
+import { SocketService } from './socket.service';
 
 export class SubscriptionService {
   /**
@@ -7,18 +9,59 @@ export class SubscriptionService {
   static async checkAndUpdateSubscriptions(): Promise<void> {
     try {
       const currentDate = new Date();
+      const threeDaysFromNow = new Date();
+      threeDaysFromNow.setDate(threeDaysFromNow.getDate() + 3);
       
       // Find all active service providers
       const activeProviders = await prismaService.getPrismaClient().serviceProvider.findMany({
         where: { isActive: true }
       });
 
+      const socketService = SocketService.getInstance();
+      const notificationService = new NotificationService(socketService);
+
       for (const provider of activeProviders) {
-        if (provider.subscriptionEndDate && provider.subscriptionEndDate < currentDate && provider.status !== 0) {
-          // Update status to expired
+        // Check if subscription is expiring in 3 days and notification not sent yet
+        if (
+          provider.subscriptionEndDate && 
+          provider.subscriptionEndDate <= threeDaysFromNow &&
+          provider.subscriptionEndDate > currentDate &&
+          !provider.expiryWarningNotified &&
+          provider.status === 1
+        ) {
+          const daysRemaining = Math.ceil((provider.subscriptionEndDate.getTime() - currentDate.getTime()) / (1000 * 60 * 60 * 24));
+          
+          // Send notification about upcoming expiry
+          await notificationService.createNotification({
+            recipientId: provider.id,
+            recipientType: 'service_provider',
+            type: 'SUBSCRIPTION_EXPIRED',
+            title: 'Subscription Expiring Soon',
+            message: `Your subscription will expire in ${daysRemaining} day(s). Please renew to continue using our services.`,
+            data: {
+              subscriptionEndDate: provider.subscriptionEndDate,
+              daysRemaining
+            }
+          });
+
+          // Mark notification as sent
           await prismaService.getPrismaClient().serviceProvider.update({
             where: { id: provider.id },
-            data: { status: 0 }
+            data: { expiryWarningNotified: true }
+          });
+
+          console.log(`Expiry warning sent to service provider ID: ${provider.id} - ${provider.name} (${daysRemaining} days remaining)`);
+        }
+
+        // Check if subscription has expired
+        if (provider.subscriptionEndDate && provider.subscriptionEndDate < currentDate && provider.status !== 0) {
+          // Update status to expired and set payment to pending
+          await prismaService.getPrismaClient().serviceProvider.update({
+            where: { id: provider.id },
+            data: { 
+              status: 0,
+              is_payment: 0  // Set payment to pending after subscription expires
+            }
           });
           
           console.log(`Subscription expired for service provider ID: ${provider.id} - ${provider.name}`);
@@ -49,6 +92,8 @@ export class SubscriptionService {
         where: { id: providerId },
         data: {
           status: 1,
+          is_payment: 1,  // Set payment status to paid after renewal
+          expiryWarningNotified: false,  // Reset expiry warning flag for next cycle
           subscriptionStartDate: new Date(),
           subscriptionEndDate: newEndDate
         }

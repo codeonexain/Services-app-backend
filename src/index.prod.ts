@@ -7,6 +7,7 @@ import { serviceProviderSigninRoutes } from './routes/serviceProviderSignin';
 import { otpRoutes } from './routes/otpRoutes';
 import consumerRoutes from './routes/consumerRoutes';
 import { prismaService } from './services/prisma.service';
+import { SubscriptionService } from './services/subscription.service';
 import { setupSwagger } from './swagger';
 import path from 'path';
 import helmet from 'helmet';
@@ -235,6 +236,17 @@ async function startServer() {
       console.log(`Health check: /health`);
       console.log(`API endpoints: /api`);
     });
+
+    // Run subscription check immediately on startup
+    console.log('Running initial subscription check...');
+    await SubscriptionService.checkAndUpdateSubscriptions();
+
+    // Schedule subscription check to run every 24 hours (86400000 ms)
+    setInterval(async () => {
+      console.log('Running scheduled subscription check...');
+      await SubscriptionService.checkAndUpdateSubscriptions();
+    }, 86400000); // 24 hours
+
   } catch (error: any) {
     console.error('❌ Database connection failed:', error);
     process.exit(1);

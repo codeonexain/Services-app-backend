@@ -18,6 +18,8 @@ model ServiceProvider {
   experience            String?
   isActive              Boolean                  @default(true)
   status                Int                      @default(1)
+  is_payment            Int                      @default(1)      // 1 = paid, 0 = payment pending
+  expiryWarningNotified Boolean                  @default(false)  // Track if 3-day expiry warning was sent
   subscriptionStartDate DateTime                 @default(now())
   subscriptionEndDate   DateTime
   createdAt             DateTime                 @default(now())
