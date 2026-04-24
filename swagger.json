@@ -249,87 +249,6 @@
         }
       }
     },
-    "/api/sp-pending": {
-      "get": {
-        "summary": "Get pending service providers",
-        "responses": {
-          "200": {
-            "description": "List of pending service providers"
-          }
-        }
-      }
-    },
-    "/api/sp-subscription-status/{id}": {
-      "get": {
-        "summary": "Get subscription status for a service provider",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Subscription status"
-          },
-          "404": {
-            "description": "Service provider not found"
-          }
-        }
-      }
-    },
-    "/api/sp-renew-subscription/{id}": {
-      "post": {
-        "summary": "Renew service provider subscription",
-        "description": "Renew subscription for a specific service provider",
-        "tags": ["Service Providers"],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer"
-            },
-            "description": "Service provider ID"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "months": {
-                    "type": "integer",
-                    "description": "Number of months to renew",
-                    "minimum": 1,
-                    "example": 1
-                  }
-                },
-                "required": ["months"]
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Subscription renewed successfully"
-          },
-          "400": {
-            "description": "Bad request"
-          },
-          "404": {
-            "description": "Service provider not found"
-          }
-        }
-      }
-    },
     "/api/sp-signin": {
       "post": {
         "summary": "Sign in service provider",
@@ -407,40 +326,6 @@
                 }
               }
             }
-          },
-          "500": {
-            "description": "Internal server error"
-          }
-        }
-      }
-    },
-    "/api/payment-upload": {
-      "post": {
-        "summary": "Upload payment proof image",
-        "tags": ["Service Providers"],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "multipart/form-data": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "file": {
-                    "type": "string",
-                    "format": "binary"
-                  }
-                },
-                "required": ["file"]
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Payment proof image uploaded successfully"
-          },
-          "400": {
-            "description": "Bad request - missing or invalid file"
           },
           "500": {
             "description": "Internal server error"

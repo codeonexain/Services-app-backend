@@ -3,11 +3,9 @@ import cron from 'node-cron';
 import { PrismaClient } from '@prisma/client';
 import { Request, Response, NextFunction } from 'express';
 import { serviceProviderRoutes } from './routes/serviceProviderRoutes';
-import { serviceProviderSigninRoutes } from './routes/serviceProviderSignin';
 import { otpRoutes } from './routes/otpRoutes';
 import consumerRoutes from './routes/consumerRoutes';
 import { prismaService } from './services/prisma.service';
-import { SubscriptionService } from './services/subscription.service';
 import { setupSwagger } from './swagger';
 import path from 'path';
 import helmet from 'helmet';
@@ -75,16 +73,6 @@ app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 setupSwagger(app);
 
 
-app.use('/screenshots', express.static(path.join(__dirname, '../screenshots')));
-
-
-import fs from 'fs';
-const screenshotsDir = path.join(__dirname, '../screenshots');
-if (!fs.existsSync(screenshotsDir)) {
-  fs.mkdirSync(screenshotsDir, { recursive: true });
-}
-
-
 app.use((req: Request, res: Response, next: NextFunction) => {
   const allowedOrigins = [
     'https://hojaega.pk',
@@ -119,7 +107,6 @@ app.use(express.static(path.join(__dirname, '../public')));
 
 
 app.use('/api', serviceProviderRoutes);
-app.use('/api', serviceProviderSigninRoutes);
 app.use('/api', consumerRoutes);
 app.use('/api', otpRoutes);
 app.use('/api/reviews', reviewRoutes);
@@ -157,10 +144,6 @@ app.get('/', (req: Request, res: Response) => {
         filter: '/api/sp-filter (POST)',
         stats: '/api/sp-stats',
         cities: '/api/cities',
-        pending: '/api/sp-pending',
-        subscriptionStatus: '/api/sp-subscription-status/{id}',
-        renewSubscription: '/api/sp-renew-subscription/{id} (POST)',
-        paymentUpload: '/api/payment-upload',
         signin: '/api/sp-signin'
       },
       consumerEndpoints: {
@@ -236,16 +219,6 @@ async function startServer() {
       console.log(`Health check: /health`);
       console.log(`API endpoints: /api`);
     });
-
-    // Run subscription check immediately on startup
-    console.log('Running initial subscription check...');
-    await SubscriptionService.checkAndUpdateSubscriptions();
-
-    // Schedule subscription check to run every 24 hours (86400000 ms)
-    setInterval(async () => {
-      console.log('Running scheduled subscription check...');
-      await SubscriptionService.checkAndUpdateSubscriptions();
-    }, 86400000); // 24 hours
 
   } catch (error: any) {
     console.error('❌ Database connection failed:', error);

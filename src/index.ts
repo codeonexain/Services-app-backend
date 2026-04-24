@@ -2,7 +2,6 @@ import express from 'express';
 import { Request, Response, NextFunction } from 'express';
 import { createServer } from 'http';
 import { serviceProviderRoutes } from './routes/serviceProviderRoutes';
-import { serviceProviderSigninRoutes } from './routes/serviceProviderSignin';
 import { otpRoutes } from './routes/otpRoutes';
 import consumerRoutes from './routes/consumerRoutes';
 import { conversationRoutes, initializeConversationServices } from './routes/conversationRoutes';
@@ -11,9 +10,7 @@ import { prismaService } from './services/prisma.service';
 import { SocketService } from './services/socket.service';
 import { MessagingService } from './services/messaging.service';
 import { NotificationService } from './services/notification.service';
-import { SubscriptionService } from './services/subscription.service';
 import { setupSwagger } from './swagger';
-import path from 'path';
 import reviewRoutes from './routes/reviewRoutes';
 
 const app = express();
@@ -38,10 +35,8 @@ initializeNotificationServices(notificationService);
 setupSwagger(app);
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
-app.use('/screenshots', express.static(path.join(__dirname, '../screenshots')));
 import smsRoutes from './routes/smsRoutes';
 app.use('/api', serviceProviderRoutes);
-app.use('/api', serviceProviderSigninRoutes);
 app.use('/api', consumerRoutes);
 app.use('/api', otpRoutes);
 app.use('/api', conversationRoutes);
@@ -99,9 +94,6 @@ app.get('/', (req: Request, res: Response) => {
         filter: 'http://localhost:3000/api/sp-filter (POST)',
         stats: 'http://localhost:3000/api/sp-stats',
         cities: 'http://localhost:3000/api/cities',
-        pending: 'http://localhost:3000/api/sp-pending',
-        subscriptionStatus: 'http://localhost:3000/api/sp-subscription-status/{id}',
-        renewSubscription: 'http://localhost:3000/api/sp-renew-subscription/{id} (POST)',
         signin: 'http://localhost:3000/api/sp-signin',
         conversations: 'http://localhost:3000/api/sp/{id}/conversations (GET) - Get all conversations for a service provider'
       },
@@ -156,16 +148,6 @@ async function startServer() {
       console.log(`Socket.IO server is running on the same port`);
       // ...existing logs...
     });
-
-    // Run subscription check immediately on startup
-    console.log('Running initial subscription check...');
-    await SubscriptionService.checkAndUpdateSubscriptions();
-
-    // Schedule subscription check to run every 24 hours (86400000 ms)
-    setInterval(async () => {
-      console.log('Running scheduled subscription check...');
-      await SubscriptionService.checkAndUpdateSubscriptions();
-    }, 86400000); // 24 hours
 
   } catch (error: any) {
     console.error('Database connection failed:', error);

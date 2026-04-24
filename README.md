@@ -111,10 +111,6 @@ npm start
 | `POST` | `/api/sp-filter` | Filter service providers |
 | `GET` | `/api/sp-stats` | Get service provider statistics |
 | `GET` | `/api/cities` | Get unique cities |
-| `GET` | `/api/sp-pending` | Get pending service providers |
-| `GET` | `/api/sp-subscription-status/{id}` | Get subscription status |
-| `POST` | `/api/sp-renew-subscription/{id}` | Renew subscription |
-| `POST` | `/api/payment-upload` | Upload payment documents |
 | `POST` | `/api/sp-signin` | Service provider authentication |
 
 ### Consumer Endpoints
