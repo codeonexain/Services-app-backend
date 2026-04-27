@@ -127,7 +127,11 @@ app.get('/health', (req: Request, res: Response) => {
 
 
 app.get('/', (req: Request, res: Response) => {
-  res.sendFile(path.join(__dirname, '../public', 'index.html'));
+  // During development - show coming soon page
+  res.sendFile(path.join(__dirname, '../public', 'coming-soon.html'));
+  
+  // When ready to launch - switch to full landing page
+  // res.sendFile(path.join(__dirname, '../public', 'index.html'));
 });
 
 
