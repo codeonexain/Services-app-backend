@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   db-qa:
     image: postgres:15-alpine
