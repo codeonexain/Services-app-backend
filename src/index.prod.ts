@@ -103,6 +103,16 @@ app.use((req: Request, res: Response, next: NextFunction) => {
   console.log(`${new Date().toISOString()} - ${req.method} ${req.path} - ${req.ip}`);
   next();
 });
+
+// Custom route handler for root - must come BEFORE static middleware
+app.get('/', (req: Request, res: Response) => {
+  // During development - show coming soon page
+  res.sendFile(path.join(__dirname, '../public', 'coming-soon.html'));
+  
+  // When ready to launch - switch to full landing page
+  // res.sendFile(path.join(__dirname, '../public', 'index.html'));
+});
+
 app.use(express.static(path.join(__dirname, '../public')));
 
 
@@ -123,15 +133,6 @@ app.get('/health', (req: Request, res: Response) => {
     version: process.env.npm_package_version || '1.0.0',
     environment: process.env.NODE_ENV || 'production'
   });
-});
-
-
-app.get('/', (req: Request, res: Response) => {
-  // During development - show coming soon page
-  res.sendFile(path.join(__dirname, '../public', 'coming-soon.html'));
-  
-  // When ready to launch - switch to full landing page
-  // res.sendFile(path.join(__dirname, '../public', 'index.html'));
 });
 
 
