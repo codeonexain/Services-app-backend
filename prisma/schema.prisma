@@ -29,20 +29,9 @@ model ServiceProvider {
   consumer              Consumer?                @relation(fields: [consumerId], references: [id])
   conversations         Conversation[]
   reviews               Review[]
-  payments              ServiceProviderPayment[]
+  // payments removed — no subscription/payment model used anymore
 
   @@map("service_providers")
-}
-
-model ServiceProviderPayment {
-  id                Int             @id @default(autoincrement())
-  serviceProviderId Int
-  amount            Float
-  screenshotPath    String?
-  createdAt         DateTime        @default(now())
-  serviceProvider   ServiceProvider @relation(fields: [serviceProviderId], references: [id])
-
-  @@map("service_provider_payments")
 }
 
 model Consumer {
