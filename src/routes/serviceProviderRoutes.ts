@@ -3,8 +3,91 @@ import { Router, Request, Response } from 'express';
 import bcrypt from 'bcrypt';
 import { validateServiceProvider } from '../middleware/validation';
 import { prismaService } from '../services/prisma.service';
+import multer from 'multer';
+import path from 'path';
+import fs from 'fs';
+// Optional OCR dependency - tesseract.js. Install with: npm i tesseract.js
+// We'll require tesseract.js lazily inside the OCR function to avoid CJS/ESM interop issues.
+// SMS helper service (TextBee wrapper)
+import { SmsService } from '../sms/sms.module';
 
 const router = Router();
+
+// Setup multer storage for CNIC uploads
+const uploadDir = path.join(__dirname, '..', '..', 'public', 'uploads', 'cnic');
+fs.mkdirSync(uploadDir, { recursive: true });
+const storage = multer.diskStorage({
+  destination: function (req, file, cb) {
+    cb(null, uploadDir);
+  },
+  filename: function (req, file, cb) {
+    const ext = path.extname(file.originalname);
+    const base = `${Date.now()}-${Math.random().toString(36).substr(2, 6)}`;
+    cb(null, `${base}${ext}`);
+  }
+});
+const upload = multer({ storage });
+
+// Debug endpoint: accept a single image and return raw OCR text (local use only)
+router.post('/debug/ocr', upload.single('image'), async (req: Request, res: Response) => {
+  try {
+    const file = req.file as Express.Multer.File | undefined;
+    if (!file) {
+      return res.status(400).json({ success: false, message: 'No image uploaded (field name: image)' });
+    }
+
+    const imagePath = path.join(uploadDir, file.filename);
+
+    // Lazy require tesseract
+    let tesseract: any = null;
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      tesseract = require('tesseract.js');
+    } catch (e) {
+      tesseract = null;
+    }
+
+    if (!tesseract) {
+      return res.status(500).json({ success: false, message: 'tesseract.js not installed on server' });
+    }
+
+    let text = '';
+    try {
+      if (typeof tesseract.recognize === 'function') {
+        const result = await tesseract.recognize(imagePath, 'eng');
+        text = result?.data?.text || '';
+      } else {
+        const localCreateWorker = tesseract.createWorker || tesseract.default?.createWorker;
+        if (!localCreateWorker) return res.status(500).json({ success: false, message: 'tesseract worker API not available' });
+        const worker = localCreateWorker();
+        try {
+          if (typeof worker.load === 'function') {
+            await worker.load();
+            await worker.loadLanguage('eng');
+            await worker.initialize('eng');
+            const { data } = await worker.recognize(imagePath);
+            text = data?.text || '';
+          } else if (typeof worker.recognize === 'function') {
+            const { data } = await worker.recognize(imagePath);
+            text = data?.text || '';
+          } else {
+            return res.status(500).json({ success: false, message: 'worker API not usable' });
+          }
+        } finally {
+          try { if (worker && worker.terminate) await worker.terminate(); } catch (e) {}
+        }
+      }
+    } catch (err) {
+      console.error('Debug OCR error:', err);
+      return res.status(500).json({ success: false, message: 'OCR failed', error: err instanceof Error ? err.message : String(err) });
+    }
+
+    return res.json({ success: true, text });
+  } catch (error) {
+    console.error('Debug OCR route error:', error);
+    return res.status(500).json({ success: false, message: 'Internal server error', error: error instanceof Error ? error.message : String(error) });
+  }
+});
 
 // Helper function to get service provider with conversation IDs
 async function getServiceProviderWithConversations(serviceProvider: any) {
@@ -145,9 +228,146 @@ router.get('/sp-get/:id', async (req: Request, res: Response) => {
 });
 
 
-router.post('/sp-create', validateServiceProvider, async (req: TypedRequest, res: Response) => {
+// Accept multipart form data with required fields cnicFront and cnicBack
+router.post('/sp-create', upload.fields([{ name: 'cnicFront' }, { name: 'cnicBack' }]), validateServiceProvider, async (req: TypedRequest, res: Response) => {
   try {
-    const { name, city, skillset, contactNo, pin, description, experience, fcmToken } = req.body;
+  const { name, city, skillset, contactNo, pin, description, experience, fcmToken } = req.body;
+  // Extract uploaded files if present
+  const files: any = req.files || {};
+  const cnicFrontFile = files['cnicFront'] && files['cnicFront'][0] ? files['cnicFront'][0] : null;
+  const cnicBackFile = files['cnicBack'] && files['cnicBack'][0] ? files['cnicBack'][0] : null;
+
+  // Enforce CNIC uploads as mandatory
+  if (!cnicFrontFile || !cnicBackFile) {
+    return res.status(400).json({
+      success: false,
+      message: 'Both CNIC front and CNIC back images are required. Please upload clear images of your CNIC.'
+    });
+  }
+
+  // Helper: send SMS to user using existing SmsService
+  const smsService = new SmsService();
+  const notifyReupload = async (phone: string, reason: string) => {
+    try {
+      const msg = `Please re-upload your CNIC: ${reason}. Make sure the date of birth is visible and clear.`;
+      await smsService.sendSms([phone], msg);
+    } catch (smsErr) {
+      console.error('Failed to send SMS notification:', smsErr);
+    }
+  };
+
+  // Helper: attempt OCR to extract a birth date string from an image file path
+  const extractDobFromImage = async (imagePath: string): Promise<Date | null> => {
+    // Lazy require to avoid import interop issues at startup
+    let tesseract: any = null;
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      tesseract = require('tesseract.js');
+    } catch (e) {
+      console.error('tesseract.js not installed:', e);
+      return null;
+    }
+
+    if (!tesseract || typeof tesseract.recognize !== 'function') {
+      console.error('tesseract.recognize not available');
+      return null;
+    }
+
+    let text = '';
+    try {
+      // tesseract.js v5: use top-level recognize(image, lang) directly
+      console.log('Running OCR on:', imagePath);
+      const result = await tesseract.recognize(imagePath, 'eng');
+      text = result?.data?.text || '';
+      console.log('Raw OCR text:\n', text);
+    } catch (err) {
+      console.error('OCR extraction error:', err);
+      return null;
+    }
+
+    // Normalize Arabic-Indic / Eastern Arabic digits to ASCII
+    const normalizeDigits = (s: string): string =>
+      s.replace(/[\u0660-\u0669]/g, (c) => String(c.charCodeAt(0) - 0x0660))
+       .replace(/[\u06F0-\u06F9]/g, (c) => String(c.charCodeAt(0) - 0x06F0));
+
+    const cleanText = normalizeDigits(text);
+    console.log('Normalized OCR text:\n', cleanText);
+
+    // Date patterns: DD.MM.YYYY | DD/MM/YYYY | DD-MM-YYYY | YYYY-MM-DD | YYYY/MM/DD
+    // Also match 8-digit compact: DDMMYYYY preceded/followed by non-digit
+    const datePatterns = [
+      /\b(\d{2})[.\-\/](\d{2})[.\-\/](\d{4})\b/g,  // DD.MM.YYYY / DD-MM-YYYY / DD/MM/YYYY
+      /\b(\d{4})[.\-\/](\d{2})[.\-\/](\d{2})\b/g,  // YYYY-MM-DD
+      /(?<!\d)(\d{8})(?!\d)/g,                        // DDMMYYYY compact
+    ];
+
+    for (const pat of datePatterns) {
+      let m: RegExpExecArray | null;
+      const regex = new RegExp(pat.source, pat.flags);
+      while ((m = regex.exec(cleanText)) !== null) {
+        let dt: Date | null = null;
+        if (m.length === 4) {
+          const p0 = m[1] ?? '';
+          const p1 = m[2] ?? '';
+          const p2 = m[3] ?? '';
+          if (/^\d{4}$/.test(p0)) {
+            // YYYY-MM-DD
+            dt = new Date(`${p0}-${p1}-${p2}`);
+          } else if (/^\d{4}$/.test(p2)) {
+            // DD-MM-YYYY
+            dt = new Date(`${p2}-${p1}-${p0}`);
+          }
+        } else if (m.length === 2 && m[1] && m[1].length === 8) {
+          // DDMMYYYY compact
+          const raw = m[1];
+          dt = new Date(`${raw.slice(4)}-${raw.slice(2, 4)}-${raw.slice(0, 2)}`);
+        }
+        if (dt && !isNaN(dt.getTime()) && dt.getFullYear() > 1900 && dt.getFullYear() < 2100) {
+          console.log('Parsed DOB:', dt.toISOString());
+          return dt;
+        }
+      }
+    }
+
+    console.log('No DOB found in OCR text');
+    return null;
+  };
+
+  // Try extracting DOB from front then back image
+  let extractedDob: Date | null = null;
+  try {
+    const frontPath = path.join(uploadDir, cnicFrontFile.filename);
+    const backPath = path.join(uploadDir, cnicBackFile.filename);
+    extractedDob = await extractDobFromImage(frontPath);
+    if (!extractedDob) extractedDob = await extractDobFromImage(backPath);
+    if (!extractedDob) {
+      // OCR not configured or DOB not detected - notify user to re-upload so server can verify
+      await notifyReupload(contactNo, 'We could not read your CNIC automatically');
+      return res.status(400).json({ success: false, message: 'Could not verify CNIC image. Please re-upload a clear image showing your date of birth.' });
+    }
+
+    if (!extractedDob) {
+      await notifyReupload(contactNo, 'Date of birth not detected on CNIC');
+      return res.status(400).json({ success: false, message: 'Could not detect date of birth from CNIC images. Please re-upload a clear image.' });
+    }
+
+    // Compute age
+    const now = new Date();
+    let age = now.getFullYear() - extractedDob.getFullYear();
+    const m = now.getMonth() - extractedDob.getMonth();
+    if (m < 0 || (m === 0 && now.getDate() < extractedDob.getDate())) {
+      age--;
+    }
+
+    if (age < 18) {
+      await notifyReupload(contactNo, 'Age verification failed (under 18)');
+      return res.status(400).json({ success: false, message: 'You must be at least 18 years old to register.' });
+    }
+  } catch (ocrErr) {
+    console.error('OCR pipeline error:', ocrErr);
+    await notifyReupload(contactNo, 'Automatic CNIC verification failed');
+    return res.status(400).json({ success: false, message: 'CNIC verification failed. Please re-upload a clear CNIC image.' });
+  }
 
     // Validate skillset: max 3 skills allowed (comma-separated)
     if (skillset) {
@@ -220,7 +440,7 @@ router.post('/sp-create', validateServiceProvider, async (req: TypedRequest, res
           });
         }
         // Create service provider and link to consumer
-        const sp = await tx.serviceProvider.create({
+    const sp = await tx.serviceProvider.create({
           data: {
             name,
             city,
@@ -229,6 +449,8 @@ router.post('/sp-create', validateServiceProvider, async (req: TypedRequest, res
             pin: hashedPin || '',
             description: description || null,
             experience: experience || null,
+      ...(cnicFrontFile ? { cnicFrontPath: `/uploads/cnic/${cnicFrontFile.filename}` } : {}),
+      ...(cnicBackFile ? { cnicBackPath: `/uploads/cnic/${cnicBackFile.filename}` } : {}),
             isActive: true,
             status: 1, // Active subscription
             subscriptionStartDate,

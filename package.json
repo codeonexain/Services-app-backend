@@ -4,6 +4,7 @@
   "main": "dist/index.prod.js",
   "scripts": {
     "start": "node dist/index.prod.js",
+    "start:dev": "ts-node-dev --respawn --transpile-only src/index.ts",
     "dev": "ts-node-dev --respawn --transpile-only src/index.ts",
     "build": "tsc",
     "build:prod": "tsc && npm run clean",
@@ -15,7 +16,7 @@
     "db:generate": "npx prisma generate",
     "db:studio": "npx prisma studio",
     "db:deploy": "npx prisma migrate deploy",
-    "render:build": "npm install && npm run build && npx prisma generate"
+    "render:build": "npm install && npm run build && npx prisma generate && npx prisma migrate deploy"
   },
   "keywords": [
     "service-provider",
@@ -45,6 +46,7 @@
     "node-cron": "^4.2.1",
     "reflect-metadata": "^0.2.2",
     "swagger-ui-express": "^5.0.1",
+    "tesseract.js": "^7.0.0",
     "typeorm": "^0.3.26",
     "wait-on": "^8.0.4"
   },
