@@ -45,6 +45,7 @@ services:
     volumes:
       - screenshots:/app/screenshots
       - ./firebase-service-account.json:/app/firebase-service-account.json
+      - uploads:/app/public/uploads
     depends_on:
       db:
         condition: service_healthy
@@ -77,6 +78,7 @@ services:
 volumes:
   pgdata:
   screenshots:
+  uploads:
   caddy_data:
   caddy_config:
 
