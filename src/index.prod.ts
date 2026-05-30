@@ -116,6 +116,9 @@ app.get('/', (req: Request, res: Response) => {
 
 app.use(express.static(path.join(__dirname, '../public')));
 
+// Serve uploaded files (CNIC images etc.) under /api/uploads to match frontend ApiConfig.baseUrl
+app.use('/api/uploads', express.static(path.join(__dirname, '../public/uploads')));
+
 
 app.use('/api', serviceProviderRoutes);
 app.use('/api', consumerRoutes);
