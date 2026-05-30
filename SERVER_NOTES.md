@@ -63,3 +63,14 @@ docker system prune -f
 ## Known Issues
 - Prisma migrate status may show "up to date" even when actual DB columns are missing (schema drift)
   - Fix: run the ALTER TABLE command manually (see above)
+
+- If a column was added manually (ALTER TABLE) before the Prisma migration runs, the container will **crash on startup** with error `P3018: column already exists`
+  - The container will be dead so you cannot `docker exec` into it
+  - Fix: insert the migration record directly into the DB container, then restart the app:
+    ```bash
+    docker exec -it hojaega-backend-db-1 psql -U postgres -d hojaega_db -c "INSERT INTO _prisma_migrations (id, checksum, finished_at, migration_name, logs, rolled_back_at, started_at, applied_steps_count) SELECT gen_random_uuid(), 'resolved', NOW(), '<migration_name>', NULL, NULL, NOW(), 1 WHERE NOT EXISTS (SELECT 1 FROM _prisma_migrations WHERE migration_name = '<migration_name>');"
+    docker compose -f docker-compose.prod.yml up -d
+    docker logs hojaega-backend --tail 30
+    ```
+  - Replace `<migration_name>` with the failing migration name shown in the error logs (e.g. `20260530114820_add_last_login_at`)
+  - Root cause: always use `prisma migrate deploy` (auto-deploy) OR `ALTER TABLE` — never both for the same column
