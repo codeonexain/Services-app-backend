@@ -58,7 +58,9 @@ docker system prune -f
 ## Deployment
 - Automatic via GitHub Actions on push to `main`
 - Workflow: `.github/workflows/deploy.yml`
-- On startup: runs `npx prisma migrate deploy` then `node dist/index.prod.js`
+- **Migration strategy**: migrations run in a dedicated `migrate` docker-compose service that exits cleanly before the `backend` service starts. This prevents the app from crashing if a migration fails — the migration failure is isolated and visible in logs without taking down the backend.
+- Startup order: `db` (healthy) → `migrate` (completed successfully) → `backend` (starts)
+- The `backend` container only runs `node dist/index.prod.js` — no migration logic inside it.
 
 ## Root Cause: Why Migrations Sometimes Fail on Production
 
