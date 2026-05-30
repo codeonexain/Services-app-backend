@@ -30,6 +30,11 @@ docker exec -it hojaega-backend-db-1 psql -U postgres -d hojaega_db -c "\d servi
 docker exec -it hojaega-backend-db-1 psql -U postgres -d hojaega_db -c "ALTER TABLE service_providers ADD COLUMN IF NOT EXISTS \"cnicFrontPath\" TEXT, ADD COLUMN IF NOT EXISTS \"cnicBackPath\" TEXT;"
 ```
 
+### Add lastLoginAt columns manually (if drift occurs)
+```bash
+docker exec -it hojaega-backend-db-1 psql -U postgres -d hojaega_db -c "ALTER TABLE consumers ADD COLUMN IF NOT EXISTS \"lastLoginAt\" TIMESTAMP; ALTER TABLE service_providers ADD COLUMN IF NOT EXISTS \"lastLoginAt\" TIMESTAMP;"
+```
+
 ### Check Prisma migration status
 ```bash
 docker exec -it hojaega-backend npx prisma migrate status

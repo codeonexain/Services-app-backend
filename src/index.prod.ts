@@ -18,6 +18,7 @@ import { notificationRoutes, initializeNotificationServices } from './routes/not
 import { SocketService } from './services/socket.service';
 import { MessagingService } from './services/messaging.service';
 import { NotificationService } from './services/notification.service';
+import adminRoutes from './routes/adminRoutes';
 
 const app = express();
 const prisma = new PrismaClient();
@@ -123,6 +124,7 @@ app.use('/api/reviews', reviewRoutes);
 app.use('/api', conversationRoutes);
 app.use('/api', notificationRoutes);
 app.use('/sms', smsRoutes);
+app.use('/api/admin', adminRoutes);
 
 
 app.get('/health', (req: Request, res: Response) => {
