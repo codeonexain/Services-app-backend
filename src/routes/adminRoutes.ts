@@ -1,5 +1,7 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { prismaService } from '../services/prisma.service';
+import fs from 'fs';
+import path from 'path';
 
 const router = Router();
 const ADMIN_KEY = 'hoj7021kfdev';
@@ -112,6 +114,21 @@ router.get('/service-providers/:id', async (req: Request, res: Response) => {
     res.json({ success: true, data: sp });
   } catch (error) {
     res.status(500).json({ success: false, error: 'Internal server error' });
+  }
+});
+
+// Diagnostic: list files in uploads (admin only)
+router.get('/uploads', async (req: Request, res: Response) => {
+  try {
+    const dir = req.query.dir?.toString() || '';
+    const uploadsRoot = path.join(__dirname, '..', '..', 'public', 'uploads');
+    const target = dir ? path.join(uploadsRoot, dir) : uploadsRoot;
+    if (!fs.existsSync(target)) return res.status(404).json({ success: false, message: 'Directory not found', path: target });
+    const files = fs.readdirSync(target).map(f => ({ name: f }));
+    return res.json({ success: true, path: target, files });
+  } catch (error) {
+    console.error('Error listing uploads directory:', error);
+    return res.status(500).json({ success: false, error: 'Internal server error' });
   }
 });
 
