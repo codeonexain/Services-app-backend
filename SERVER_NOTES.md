@@ -74,3 +74,33 @@ docker system prune -f
     ```
   - Replace `<migration_name>` with the failing migration name shown in the error logs (e.g. `20260530114820_add_last_login_at`)
   - Root cause: always use `prisma migrate deploy` (auto-deploy) OR `ALTER TABLE` — never both for the same column
+
+## Safe deploy & backup (recommended)
+
+- Always back up the database before running destructive migrations (dropping columns) in production.
+- Quick DB dump (on server):
+
+```bash
+docker exec -i hojaega-backend-db-1 pg_dump -U postgres hojaega_db > /root/hojaega/backup_$(date +%F_%T).sql
+```
+
+- Recommended rollout to remove columns safely:
+
+1. Create and test migration locally (prisma migrate dev) and review generated SQL.
+2. Create a database backup (see command above).
+3. Deploy to production (GitHub Actions or manual deploy). On the server the startup `npx prisma migrate deploy` will apply the migration.
+4. If migration fails because of drift (P3018), follow the documented resolve steps (insert migration record or run an ALTER TABLE to match the migration).
+
+- If you prefer to keep historical data, create an archive table before dropping columns:
+
+```sql
+CREATE TABLE IF NOT EXISTS service_providers_subscription_archive AS
+SELECT id, subscriptionStartDate, subscriptionEndDate, is_payment, expiryWarningNotified FROM service_providers;
+
+ALTER TABLE service_providers DROP COLUMN IF EXISTS subscriptionStartDate;
+ALTER TABLE service_providers DROP COLUMN IF EXISTS subscriptionEndDate;
+ALTER TABLE service_providers DROP COLUMN IF EXISTS is_payment;
+ALTER TABLE service_providers DROP COLUMN IF EXISTS expiryWarningNotified;
+```
+
+This preserves historical subscription values while removing live columns.
