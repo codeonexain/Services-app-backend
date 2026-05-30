@@ -35,6 +35,7 @@ initializeNotificationServices(notificationService);
 setupSwagger(app);
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
+import path from 'path';
 import smsRoutes from './routes/smsRoutes';
 import adminRoutes from './routes/adminRoutes';
 app.use('/api', serviceProviderRoutes);
@@ -45,6 +46,9 @@ app.use('/api', notificationRoutes);
 app.use('/sms', smsRoutes);
 app.use('/api/reviews', reviewRoutes);
 app.use('/api/admin', adminRoutes);
+
+// Serve uploaded static files (CNIC images under public/uploads)
+app.use('/uploads', express.static(path.join(__dirname, '..', 'public', 'uploads')));
 
 // CORS middleware for localhost (will be updated to Hojaega.pk when deployed)
 app.use((req: Request, res: Response, next: NextFunction) => {
