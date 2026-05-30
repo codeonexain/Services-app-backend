@@ -49,6 +49,8 @@ app.use('/api/admin', adminRoutes);
 
 // Serve uploaded static files (CNIC images under public/uploads)
 app.use('/uploads', express.static(path.join(__dirname, '..', 'public', 'uploads')));
+// Also expose under /api/uploads to match frontend ApiConfig.baseUrl which includes '/api'
+app.use('/api/uploads', express.static(path.join(__dirname, '..', 'public', 'uploads')));
 
 // CORS middleware for localhost (will be updated to Hojaega.pk when deployed)
 app.use((req: Request, res: Response, next: NextFunction) => {
