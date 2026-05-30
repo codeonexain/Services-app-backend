@@ -25,6 +25,7 @@ services:
       DATABASE_URL: postgres://postgres:omsdemo@db:5432/hojaega_db
     volumes:
       - screenshots:/app/screenshots
+      - ./public/uploads:/app/public/uploads:rw
     depends_on:
       db:
         condition: service_healthy
@@ -55,4 +56,5 @@ services:
 volumes:
   pgdata:
   screenshots:
+  
   
