@@ -7,6 +7,11 @@ export interface ValidationError {
 
 export const validateServiceProvider = (req: Request, res: Response, next: NextFunction) => {
   const errors: ValidationError[] = [];
+
+  if (!req.body || typeof req.body !== 'object') {
+    return res.status(400).json({ errors: [{ field: 'body', message: 'Request body is missing or invalid. Ensure Content-Type is application/json.' }] });
+  }
+
   const { name, city, skillset, contactNo, pin } = req.body;
 
   // Name validation
