@@ -104,3 +104,13 @@ ALTER TABLE service_providers DROP COLUMN IF EXISTS expiryWarningNotified;
 ```
 
 This preserves historical subscription values while removing live columns.
+
+### Payment data archive (before dropping `service_provider_payments`)
+
+If you want to preserve payment records, run this on the server before deploying the migration that drops the payments table:
+
+```bash
+docker exec -it hojaega-backend-db-1 psql -U postgres -d hojaega_db -c "CREATE TABLE IF NOT EXISTS service_provider_payments_archive AS TABLE service_provider_payments;"
+```
+
+Migration note: a migration named `20260530125402_drop_payments_table` was created to remove the `service_provider_payments` table — ensure you have a backup or have archived data before deploying.
