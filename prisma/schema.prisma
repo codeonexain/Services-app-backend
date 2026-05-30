@@ -25,6 +25,7 @@ model ServiceProvider {
   createdAt             DateTime                 @default(now())
   updatedAt             DateTime                 @updatedAt
   fcmToken              String?
+  lastLoginAt           DateTime?
   cnicFrontPath         String?
   cnicBackPath          String?
   consumerId            Int?                     @unique          // Link to Consumer if user has both accounts
@@ -56,6 +57,7 @@ model Consumer {
   updatedAt     DateTime       @updatedAt
   contactNo     String
   fcmToken      String?
+  lastLoginAt   DateTime?
   conversations Conversation[]
   reviews       Review[]
   serviceProvider ServiceProvider?

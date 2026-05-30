@@ -165,13 +165,14 @@ router.post('/consumer-signin', async (req, res) => {
       });
     }
 
-    // Update FCM token if provided
-    if (fcmToken) {
-      await prismaService.getPrismaClient().consumer.update({
-        where: { id: consumer.id },
-        data: { fcmToken: String(fcmToken) }
-      });
-    }
+    // Update FCM token and lastLoginAt
+    await prismaService.getPrismaClient().consumer.update({
+      where: { id: consumer.id },
+      data: {
+        ...(fcmToken ? { fcmToken: String(fcmToken) } : {}),
+        lastLoginAt: new Date(),
+      } as any,
+    });
 
     const response: ConsumerResponse = {
       id: consumer.id,

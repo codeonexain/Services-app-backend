@@ -782,13 +782,14 @@ router.post('/sp-signin', async (req: Request, res: Response) => {
       });
     }
 
-    // Update FCM token if provided
-    if (fcmToken) {
-      await prismaService.getPrismaClient().serviceProvider.update({
-        where: { id: serviceProvider.id },
-        data: { fcmToken: String(fcmToken) }
-      });
-    }
+    // Update FCM token and lastLoginAt
+    await prismaService.getPrismaClient().serviceProvider.update({
+      where: { id: serviceProvider.id },
+      data: {
+        ...(fcmToken ? { fcmToken: String(fcmToken) } : {}),
+        lastLoginAt: new Date(),
+      } as any,
+    });
 
     const response = {
       ...serviceProvider,
