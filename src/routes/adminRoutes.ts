@@ -85,4 +85,34 @@ router.get('/service-providers', async (req: Request, res: Response) => {
   }
 });
 
+// GET /api/admin/consumers/:id — get consumer details
+router.get('/consumers/:id', async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+    if (!id) return res.status(400).json({ success: false, message: 'ID is required' });
+    const consumer = await (prismaService.getPrismaClient() as any).consumer.findFirst({
+      where: { id: parseInt(id) }
+    });
+    if (!consumer) return res.status(404).json({ success: false, message: 'Consumer not found' });
+    res.json({ success: true, data: consumer });
+  } catch (error) {
+    res.status(500).json({ success: false, error: 'Internal server error' });
+  }
+});
+
+// GET /api/admin/service-providers/:id — get service provider details
+router.get('/service-providers/:id', async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+    if (!id) return res.status(400).json({ success: false, message: 'ID is required' });
+    const sp = await (prismaService.getPrismaClient() as any).serviceProvider.findFirst({
+      where: { id: parseInt(id) }
+    });
+    if (!sp) return res.status(404).json({ success: false, message: 'Service provider not found' });
+    res.json({ success: true, data: sp });
+  } catch (error) {
+    res.status(500).json({ success: false, error: 'Internal server error' });
+  }
+});
+
 export default router;
