@@ -10,9 +10,7 @@ export interface ServiceProvider {
   description?: string;
   experience?: string;
   isActive: boolean;
-  status: number; // 1 = active subscription, 0 = expired
-  subscriptionStartDate: Date;
-  subscriptionEndDate?: Date;
+  status: number; // 1 = active, 0 = inactive
   createdAt: Date;
   updatedAt: Date;
 }

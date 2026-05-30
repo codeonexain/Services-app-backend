@@ -408,11 +408,6 @@ router.post('/sp-create', upload.fields([{ name: 'cnicFront' }, { name: 'cnicBac
       });
     }
 
-    // Calculate subscription dates
-    const subscriptionStartDate = new Date();
-    const subscriptionEndDate = new Date();
-    subscriptionEndDate.setMonth(subscriptionEndDate.getMonth() + 1); // Add 1 month
-
     // Hash the PIN if provided
     let hashedPin: string | null = null;
     if (pin) {
@@ -452,9 +447,7 @@ router.post('/sp-create', upload.fields([{ name: 'cnicFront' }, { name: 'cnicBac
       ...(cnicFrontFile ? { cnicFrontPath: `/uploads/cnic/${cnicFrontFile.filename}` } : {}),
       ...(cnicBackFile ? { cnicBackPath: `/uploads/cnic/${cnicBackFile.filename}` } : {}),
             isActive: true,
-            status: 1, // Active subscription
-            subscriptionStartDate,
-            subscriptionEndDate,
+            status: 1,
             consumerId: consumer.id,
             ...(fcmToken ? { fcmToken: String(fcmToken) } : {})
           }
