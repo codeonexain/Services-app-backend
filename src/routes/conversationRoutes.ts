@@ -379,7 +379,7 @@ router.get('/messages', initializeServices, async (req: Request, res: Response) 
       content: m.content.substring(0, 50) + '...'
     })));
 
-    return res.json({ success: true, messages });
+  return res.json({ success: true, data: messages });
   } catch (error: any) {
     console.error('Error fetching messages:', error);
     return res.status(500).json({ error: error.message || 'Failed to fetch messages' });
