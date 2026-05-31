@@ -132,4 +132,121 @@ router.get('/uploads', async (req: Request, res: Response) => {
   }
 });
 
+// GET /api/admin/conversations - paginated list for admin panel
+router.get('/conversations', async (req: Request, res: Response) => {
+  try {
+    const page = parseInt((req.query.page as string) || '1');
+    const perPage = parseInt((req.query.perPage as string) || '20');
+    const skip = (page - 1) * perPage;
+
+    // Basic list of conversations with participant summary
+    const conversations = await prismaService.getPrismaClient().conversation.findMany({
+      orderBy: { lastMessageAt: 'desc' },
+      take: perPage,
+      skip,
+      include: {
+        serviceProvider: { select: { id: true, name: true, city: true } },
+        consumer: { select: { id: true, name: true, city: true } },
+      },
+    });
+
+    const total = await prismaService.getPrismaClient().conversation.count();
+
+    // Enrich each conversation with lastMessage and unread count
+    const items = await Promise.all(conversations.map(async (conv) => {
+      const lastMessage = await prismaService.getPrismaClient().message.findFirst({
+        where: { conversationId: conv.id },
+        orderBy: { createdAt: 'desc' },
+        select: { id: true, content: true, createdAt: true, senderId: true, senderType: true },
+      });
+
+      const unreadCount = await prismaService.getPrismaClient().message.count({
+        where: { conversationId: conv.id, isRead: false },
+      });
+
+      return {
+        id: conv.id,
+        participants: {
+          serviceProvider: conv.serviceProvider,
+          consumer: conv.consumer,
+        },
+        lastMessage,
+        unreadCount,
+        updatedAt: conv.lastMessageAt,
+      };
+    }));
+
+    return res.json({ success: true, data: items, total, page, perPage });
+  } catch (error) {
+    console.error('Error fetching admin conversations:', error);
+    return res.status(500).json({ success: false, error: 'Internal server error' });
+  }
+});
+
+// POST /api/admin/conversations/seed - create sample conversation + messages for testing
+router.post('/conversations/seed', async (req: Request, res: Response) => {
+  try {
+    const prisma = prismaService.getPrismaClient();
+
+    // Create or reuse a sample consumer
+    const consumer = await prisma.consumer.create({
+      data: {
+        name: 'Test Consumer',
+        city: 'Test City',
+        pin: '0000',
+        contactNo: '0000000000'
+      }
+    });
+
+    // Create or reuse a sample service provider
+    const serviceProvider = await prisma.serviceProvider.create({
+      data: {
+        name: 'Test Provider',
+        city: 'Test City',
+        skillset: 'Testing',
+  contactNo: '1111111111',
+  // include subscriptionEndDate to satisfy generated Prisma types if present
+  subscriptionEndDate: new Date(new Date().getTime() + 30 * 24 * 60 * 60 * 1000)
+      }
+    });
+
+    // Create conversation
+    const conversation = await prisma.conversation.create({
+      data: {
+        serviceProviderId: serviceProvider.id,
+        consumerId: consumer.id,
+      }
+    });
+
+    // Create sample messages
+    const now = new Date();
+    const messages = await prisma.message.createMany({
+      data: [
+        {
+          conversationId: conversation.id,
+          senderId: consumer.id,
+          senderType: 'consumer',
+          content: 'Hello, I need help with a booking.',
+          createdAt: now
+        },
+        {
+          conversationId: conversation.id,
+          senderId: serviceProvider.id,
+          senderType: 'service_provider',
+          content: 'Sure, how can I assist?',
+          createdAt: new Date(now.getTime() + 1000)
+        }
+      ]
+    });
+
+    // Update conversation lastMessageAt
+    await prisma.conversation.update({ where: { id: conversation.id }, data: { lastMessageAt: new Date() } });
+
+    return res.json({ success: true, data: { consumer, serviceProvider, conversation, messagesCount: messages.count } });
+  } catch (error) {
+    console.error('Error seeding conversations:', error);
+    return res.status(500).json({ success: false, error: 'Failed to seed conversations' });
+  }
+});
+
 export default router;
