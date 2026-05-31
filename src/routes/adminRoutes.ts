@@ -209,8 +209,6 @@ if (process.env.NODE_ENV !== 'production' && process.env.ENABLE_DEV_SEED === 'tr
           city: 'Test City',
           skillset: 'Testing',
           contactNo: '1111111111',
-          // include subscriptionEndDate to satisfy generated Prisma types if present
-          subscriptionEndDate: new Date(new Date().getTime() + 30 * 24 * 60 * 60 * 1000)
         }
       });
 
