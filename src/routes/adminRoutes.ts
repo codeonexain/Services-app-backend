@@ -208,7 +208,7 @@ if (process.env.NODE_ENV !== 'production' && process.env.ENABLE_DEV_SEED === 'tr
           name: 'Test Provider',
           city: 'Test City',
           skillset: 'Testing',
-          contactNo: '1111111111',
+          contactNo: '1111111111'
         }
       });
 
