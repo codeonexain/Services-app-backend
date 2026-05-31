@@ -184,69 +184,77 @@ router.get('/conversations', async (req: Request, res: Response) => {
 });
 
 // POST /api/admin/conversations/seed - create sample conversation + messages for testing
-router.post('/conversations/seed', async (req: Request, res: Response) => {
-  try {
-    const prisma = prismaService.getPrismaClient();
+// NOTE: this route is DEV/QA only. It will only be registered when
+// the environment variable ENABLE_DEV_SEED is set to 'true' and
+// NODE_ENV is not 'production'. This prevents accidental use on prod.
+if (process.env.NODE_ENV !== 'production' && process.env.ENABLE_DEV_SEED === 'true') {
+  router.post('/conversations/seed', async (req: Request, res: Response) => {
+    try {
+      const prisma = prismaService.getPrismaClient();
 
-    // Create or reuse a sample consumer
-    const consumer = await prisma.consumer.create({
-      data: {
-        name: 'Test Consumer',
-        city: 'Test City',
-        pin: '0000',
-        contactNo: '0000000000'
-      }
-    });
-
-    // Create or reuse a sample service provider
-    const serviceProvider = await prisma.serviceProvider.create({
-      data: {
-        name: 'Test Provider',
-        city: 'Test City',
-        skillset: 'Testing',
-  contactNo: '1111111111',
-  // include subscriptionEndDate to satisfy generated Prisma types if present
-  subscriptionEndDate: new Date(new Date().getTime() + 30 * 24 * 60 * 60 * 1000)
-      }
-    });
-
-    // Create conversation
-    const conversation = await prisma.conversation.create({
-      data: {
-        serviceProviderId: serviceProvider.id,
-        consumerId: consumer.id,
-      }
-    });
-
-    // Create sample messages
-    const now = new Date();
-    const messages = await prisma.message.createMany({
-      data: [
-        {
-          conversationId: conversation.id,
-          senderId: consumer.id,
-          senderType: 'consumer',
-          content: 'Hello, I need help with a booking.',
-          createdAt: now
-        },
-        {
-          conversationId: conversation.id,
-          senderId: serviceProvider.id,
-          senderType: 'service_provider',
-          content: 'Sure, how can I assist?',
-          createdAt: new Date(now.getTime() + 1000)
+      // Create a sample consumer
+      const consumer = await prisma.consumer.create({
+        data: {
+          name: 'Test Consumer',
+          city: 'Test City',
+          pin: '0000',
+          contactNo: '0000000000'
         }
-      ]
-    });
+      });
 
-    // Update conversation lastMessageAt
-    await prisma.conversation.update({ where: { id: conversation.id }, data: { lastMessageAt: new Date() } });
+      // Create a sample service provider
+      const serviceProvider = await prisma.serviceProvider.create({
+        data: {
+          name: 'Test Provider',
+          city: 'Test City',
+          skillset: 'Testing',
+          contactNo: '1111111111',
+          // include subscriptionEndDate to satisfy generated Prisma types if present
+          subscriptionEndDate: new Date(new Date().getTime() + 30 * 24 * 60 * 60 * 1000)
+        }
+      });
 
-    return res.json({ success: true, data: { consumer, serviceProvider, conversation, messagesCount: messages.count } });
-  } catch (error) {
-    console.error('Error seeding conversations:', error);
-    return res.status(500).json({ success: false, error: 'Failed to seed conversations' });
-  }
-});
+      // Create conversation
+      const conversation = await prisma.conversation.create({
+        data: {
+          serviceProviderId: serviceProvider.id,
+          consumerId: consumer.id,
+        }
+      });
+
+      // Create sample messages
+      const now = new Date();
+      const messages = await prisma.message.createMany({
+        data: [
+          {
+            conversationId: conversation.id,
+            senderId: consumer.id,
+            senderType: 'consumer',
+            content: 'Hello, I need help with a booking.',
+            createdAt: now
+          },
+          {
+            conversationId: conversation.id,
+            senderId: serviceProvider.id,
+            senderType: 'service_provider',
+            content: 'Sure, how can I assist?',
+            createdAt: new Date(now.getTime() + 1000)
+          }
+        ]
+      });
+
+      // Update conversation lastMessageAt
+      await prisma.conversation.update({ where: { id: conversation.id }, data: { lastMessageAt: new Date() } });
+
+      return res.json({ success: true, data: { consumer, serviceProvider, conversation, messagesCount: messages.count } });
+    } catch (error) {
+      console.error('Error seeding conversations:', error);
+      return res.status(500).json({ success: false, error: 'Failed to seed conversations' });
+    }
+  });
+} else {
+  // If not enabled, do not register the route. Optionally log so deploys are obvious.
+  console.log('Dev seed endpoint for /api/admin/conversations/seed is disabled. Set ENABLE_DEV_SEED=true and NODE_ENV!=production to enable.');
+}
 
 export default router;
