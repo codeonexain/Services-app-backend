@@ -266,10 +266,18 @@ router.post('/forgot-password', validateForgotPassword, async (req, res) => {
       });
     }
 
-    // First, try to find a consumer with this contact number
+    // Normalize contact number for fuzzy matching (similar to OTP request endpoint)
+    const normalized = String(contactNo).replace(/\D/g, '');
+    const lastSeven = normalized.slice(-7);
+
+    // First, try to find a consumer with this contact number (with fuzzy matching)
     let consumer = await prismaService.getPrismaClient().consumer.findFirst({
       where: {
-        contactNo: String(contactNo)
+        OR: [
+          { contactNo: String(contactNo) },
+          { contactNo: { contains: normalized } },
+          { contactNo: { contains: lastSeven } },
+        ]
       }
     });
 
@@ -278,7 +286,11 @@ router.post('/forgot-password', validateForgotPassword, async (req, res) => {
     if (!consumer) {
       serviceProvider = await prismaService.getPrismaClient().serviceProvider.findFirst({
         where: {
-          contactNo: String(contactNo)
+          OR: [
+            { contactNo: String(contactNo) },
+            { contactNo: { contains: normalized } },
+            { contactNo: { contains: lastSeven } },
+          ]
         }
       });
     }

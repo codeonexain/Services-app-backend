@@ -64,6 +64,17 @@ router.post('/otp/request', async (req: Request, res: Response) => {
       }
     });
 
+    // Also check for consumer accounts
+    const existingConsumer = await prisma.consumer.findFirst({
+      where: {
+        OR: [
+          { contactNo: String(contactNo) },
+          { contactNo: { contains: normalized } },
+          { contactNo: { contains: lastSeven } },
+        ]
+      }
+    });
+
     // Purpose-based gating
     if (purpose === OtpPurpose.SP_SIGNIN) {
       // For sign-in, require that the account exists
@@ -74,8 +85,8 @@ router.post('/otp/request', async (req: Request, res: Response) => {
         });
       }
     } else if (purpose === OtpPurpose.PIN_RESET) {
-      // For PIN reset, require that the account exists
-      if (!existingAccount) {
+      // For PIN reset, require that the account exists (consumer or service provider)
+      if (!existingAccount && !existingConsumer) {
         return res.status(404).json({
           success: false,
           message: 'No account found with this contact number'
@@ -83,7 +94,7 @@ router.post('/otp/request', async (req: Request, res: Response) => {
       }
     } else {
       // For other purposes (e.g., signup), block if account already exists
-      if (existingAccount) {
+      if (existingAccount || existingConsumer) {
         return res.status(409).json({
           success: false,
           message: 'Account with this contact number already exists'
