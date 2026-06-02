@@ -16,5 +16,5 @@ atveriton.com, www.atveriton.com {
 }
 
 nexus.asylus.de {
-    reverse_proxy localhost:3005
+    reverse_proxy nextjs-app:3000
 }
