@@ -18,20 +18,31 @@ model ServiceProvider {
   experience            String?
   isActive              Boolean                  @default(true)
   status                Int                      @default(1)
-  // subscription fields removed (no longer using subscription model)
+  is_payment            Int                      @default(1)      // 1 = paid, 0 = payment pending
+  expiryWarningNotified Boolean                  @default(false)  // Track if 3-day expiry warning was sent
+  subscriptionStartDate DateTime                 @default(now())
+  subscriptionEndDate   DateTime
   createdAt             DateTime                 @default(now())
   updatedAt             DateTime                 @updatedAt
   fcmToken              String?
-  lastLoginAt           DateTime?
-  cnicFrontPath         String?
-  cnicBackPath          String?
   consumerId            Int?                     @unique          // Link to Consumer if user has both accounts
   consumer              Consumer?                @relation(fields: [consumerId], references: [id])
   conversations         Conversation[]
   reviews               Review[]
-  // payments removed — no subscription/payment model used anymore
+  payments              ServiceProviderPayment[]
 
   @@map("service_providers")
+}
+
+model ServiceProviderPayment {
+  id                Int             @id @default(autoincrement())
+  serviceProviderId Int
+  amount            Float
+  screenshotPath    String?
+  createdAt         DateTime        @default(now())
+  serviceProvider   ServiceProvider @relation(fields: [serviceProviderId], references: [id])
+
+  @@map("service_provider_payments")
 }
 
 model Consumer {
@@ -43,7 +54,6 @@ model Consumer {
   updatedAt     DateTime       @updatedAt
   contactNo     String
   fcmToken      String?
-  lastLoginAt   DateTime?
   conversations Conversation[]
   reviews       Review[]
   serviceProvider ServiceProvider?
@@ -132,10 +142,11 @@ model Notification {
 }
 
 enum OtpPurpose {
+  GENERIC
+  SIGN_IN
+  PIN_RESET
   SP_SIGNIN
   CONSUMER_SIGNIN
-  GENERIC
-  PIN_RESET
 }
 
 enum MessageType {
