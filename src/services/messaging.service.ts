@@ -15,6 +15,7 @@ export interface CreateMessageData {
 export interface CreateConversationData {
   serviceProviderId: number;
   consumerId: number;
+  initiatedBy?: { type: 'service_provider' | 'consumer'; id: number };
 }
 
 export class MessagingService {
@@ -66,7 +67,8 @@ export class MessagingService {
           await this.notificationService.createConversationNotification(
             conversation.id,
             data.serviceProviderId,
-            data.consumerId
+            data.consumerId,
+            data.initiatedBy
           );
         } catch (error) {
           console.error('Error creating conversation notification:', error);
@@ -135,7 +137,13 @@ export class MessagingService {
         : conversation.serviceProviderId;
       const otherUserType = data.senderType === 'service_provider' ? 'consumer' : 'service_provider';
 
-      if (this.notificationService) {
+      const recipientInChat = this.socketService.isUserInConversationRoom(
+        otherUserId,
+        otherUserType,
+        data.conversationId
+      );
+
+      if (this.notificationService && !recipientInChat) {
         try {
           await this.notificationService.createMessageNotification(
             data.conversationId,
@@ -149,18 +157,20 @@ export class MessagingService {
             senderId: data.senderId,
           });
         }
-      }
 
-      // Send real-time socket notification
-      this.socketService.sendNotification(otherUserId, otherUserType, {
-        type: 'new_message_notification',
-        conversationId: data.conversationId,
-        senderName: data.senderType === 'service_provider' 
-          ? (await prismaService.getPrismaClient().serviceProvider.findUnique({ where: { id: data.senderId } }))?.name
-          : (await prismaService.getPrismaClient().consumer.findUnique({ where: { id: data.senderId } }))?.name,
-        messageType: data.messageType,
-        content: data.content
-      });
+        // Send real-time socket notification to recipient only
+        this.socketService.sendNotification(otherUserId, otherUserType, {
+          type: 'new_message_notification',
+          conversationId: data.conversationId,
+          senderId: data.senderId,
+          senderType: data.senderType,
+          senderName: data.senderType === 'service_provider'
+            ? (await prismaService.getPrismaClient().serviceProvider.findUnique({ where: { id: data.senderId } }))?.name
+            : (await prismaService.getPrismaClient().consumer.findUnique({ where: { id: data.senderId } }))?.name,
+          messageType: data.messageType,
+          content: data.content
+        });
+      }
 
       return message;
     } catch (error) {

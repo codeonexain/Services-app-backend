@@ -880,9 +880,11 @@ router.get('/sp/:id/conversations', requireAuth, requireUserType('service_provid
 
     console.log(`Fetching conversations for service provider ID: ${id}`);
 
+    const serviceProviderId = parseInt(id, 10);
+
     const conversations = await prismaService.getPrismaClient().conversation.findMany({
       where: { 
-        serviceProviderId: parseInt(id),
+        serviceProviderId,
         serviceProvider: { isActive: true }
       },
       include: {
@@ -904,23 +906,47 @@ router.get('/sp/:id/conversations', requireAuth, requireUserType('service_provid
         },
         messages: {
           orderBy: { createdAt: 'desc' },
-          take: 1
+          take: 1,
+          select: {
+            id: true,
+            conversationId: true,
+            senderId: true,
+            senderType: true,
+            content: true,
+            isRead: true,
+            createdAt: true,
+            messageType: true,
+          },
         }
       },
       orderBy: { lastMessageAt: 'desc' }
     });
 
-    console.log(`Found ${conversations.length} conversations for service provider ${id}`);
+    const prisma = prismaService.getPrismaClient();
+    const data = await Promise.all(
+      conversations.map(async (conversation) => {
+        const unreadCount = await prisma.message.count({
+          where: {
+            conversationId: conversation.id,
+            isRead: false,
+            senderType: 'consumer',
+          },
+        });
+        return { ...conversation, unreadCount };
+      })
+    );
+
+    console.log(`Found ${data.length} conversations for service provider ${id}`);
     
     // Log the first conversation structure for debugging
-    if (conversations.length > 0) {
-      console.log('Sample conversation structure:', JSON.stringify(conversations[0], null, 2));
+    if (data.length > 0) {
+      console.log('Sample conversation structure:', JSON.stringify(data[0], null, 2));
     }
 
     res.json({
       success: true,
-      data: conversations,
-      count: conversations.length,
+      data,
+      count: data.length,
       message: 'Service provider conversations retrieved successfully'
     });
   } catch (error) {

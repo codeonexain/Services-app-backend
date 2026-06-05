@@ -205,6 +205,24 @@ export class SocketService {
     });
   }
 
+  // True when the user has joined the conversation socket room (actively viewing chat)
+  public isUserInConversationRoom(
+    userId: number,
+    userType: 'service_provider' | 'consumer',
+    conversationId: number
+  ): boolean {
+    const room = this.io.sockets.adapter.rooms.get(`conversation_${conversationId}`);
+    if (!room) return false;
+
+    for (const socketId of room) {
+      const user = this.connectedUsers.get(socketId);
+      if (user && user.userId === userId && user.userType === userType) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   // Check if user is online
   public isUserOnline(userId: number, userType: 'service_provider' | 'consumer'): boolean {
     for (const user of this.connectedUsers.values()) {

@@ -163,10 +163,15 @@ export class NotificationService {
         consumerName: conversation.consumer.name
       });
 
-      // Determine recipient
+      // Determine recipient (never notify the sender)
       const recipientId = senderType === 'service_provider' ? conversation.consumerId : conversation.serviceProviderId;
       const recipientType = senderType === 'service_provider' ? 'consumer' : 'service_provider';
       const senderName = senderType === 'service_provider' ? conversation.serviceProvider.name : conversation.consumer.name;
+
+      if (recipientId === senderId) {
+        console.log('Skipping message notification: recipient is the sender');
+        return null;
+      }
 
       console.log(`Creating notification: recipientId=${recipientId}, recipientType=${recipientType}, senderName=${senderName}`);
 
@@ -244,10 +249,14 @@ export class NotificationService {
     }
   }
 
-  // Create notification for new conversation
-  async createConversationNotification(conversationId: number, serviceProviderId: number, consumerId: number) {
+  // Create notification for new conversation (recipient only — not the initiator)
+  async createConversationNotification(
+    conversationId: number,
+    serviceProviderId: number,
+    consumerId: number,
+    initiatedBy?: { type: 'service_provider' | 'consumer'; id: number }
+  ) {
     try {
-      // Get conversation details
       const conversation = await prismaService.getPrismaClient().conversation.findUnique({
         where: { id: conversationId },
         include: {
@@ -260,33 +269,42 @@ export class NotificationService {
         throw new Error('Conversation not found');
       }
 
-      // Create notification for service provider
-      await this.createNotification({
-        recipientId: serviceProviderId,
-        recipientType: 'service_provider',
-        type: 'NEW_CONVERSATION',
-        title: `New conversation with ${conversation.consumer.name}`,
-        message: `You have a new conversation request from ${conversation.consumer.name}`,
-        data: {
-          conversationId,
-          consumerId,
-          consumerName: conversation.consumer.name
-        }
-      });
+      const notifyProvider = !initiatedBy || initiatedBy.type === 'consumer';
+      const notifyConsumer = initiatedBy?.type === 'service_provider';
 
-      // Create notification for consumer
-      await this.createNotification({
-        recipientId: consumerId,
-        recipientType: 'consumer',
-        type: 'NEW_CONVERSATION',
-        title: `New conversation with ${conversation.serviceProvider.name}`,
-        message: `You have started a conversation with ${conversation.serviceProvider.name}`,
-        data: {
-          conversationId,
-          serviceProviderId,
-          serviceProviderName: conversation.serviceProvider.name
-        }
-      });
+      if (notifyProvider) {
+        await this.createNotification({
+          recipientId: serviceProviderId,
+          recipientType: 'service_provider',
+          type: 'NEW_CONVERSATION',
+          title: `New conversation with ${conversation.consumer.name}`,
+          message: `You have a new conversation request from ${conversation.consumer.name}`,
+          data: {
+            conversationId,
+            consumerId,
+            consumerName: conversation.consumer.name,
+            serviceProviderId,
+            initiatedBy: initiatedBy?.type ?? 'consumer',
+          }
+        });
+      }
+
+      if (notifyConsumer) {
+        await this.createNotification({
+          recipientId: consumerId,
+          recipientType: 'consumer',
+          type: 'NEW_CONVERSATION',
+          title: `New conversation with ${conversation.serviceProvider.name}`,
+          message: `${conversation.serviceProvider.name} started a conversation with you`,
+          data: {
+            conversationId,
+            serviceProviderId,
+            serviceProviderName: conversation.serviceProvider.name,
+            consumerId,
+            initiatedBy: initiatedBy?.type ?? 'service_provider',
+          }
+        });
+      }
     } catch (error) {
       console.error('Error creating conversation notification:', error);
       throw new Error('Failed to create conversation notification');

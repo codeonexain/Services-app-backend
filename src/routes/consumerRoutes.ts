@@ -359,9 +359,11 @@ router.get('/consumer/:id/conversations', requireAuth, requireUserType('consumer
 
     console.log(`Fetching conversations for consumer ID: ${id}`);
 
+    const consumerId = parseInt(id, 10);
+
     const conversations = await prismaService.getPrismaClient().conversation.findMany({
       where: { 
-        consumerId: parseInt(id)
+        consumerId,
       },
       include: {
         serviceProvider: {
@@ -375,23 +377,47 @@ router.get('/consumer/:id/conversations', requireAuth, requireUserType('consumer
         },
         messages: {
           orderBy: { createdAt: 'desc' },
-          take: 1
+          take: 1,
+          select: {
+            id: true,
+            conversationId: true,
+            senderId: true,
+            senderType: true,
+            content: true,
+            isRead: true,
+            createdAt: true,
+            messageType: true,
+          },
         }
       },
       orderBy: { lastMessageAt: 'desc' }
     });
 
-    console.log(`Found ${conversations.length} conversations for consumer ${id}`);
+    const prisma = prismaService.getPrismaClient();
+    const data = await Promise.all(
+      conversations.map(async (conversation) => {
+        const unreadCount = await prisma.message.count({
+          where: {
+            conversationId: conversation.id,
+            isRead: false,
+            senderType: 'service_provider',
+          },
+        });
+        return { ...conversation, unreadCount };
+      })
+    );
+
+    console.log(`Found ${data.length} conversations for consumer ${id}`);
     
     // Log the first conversation structure for debugging
-    if (conversations.length > 0) {
-      console.log('Sample conversation structure:', JSON.stringify(conversations[0], null, 2));
+    if (data.length > 0) {
+      console.log('Sample conversation structure:', JSON.stringify(data[0], null, 2));
     }
 
     res.json({
       success: true,
-      data: conversations,
-      count: conversations.length,
+      data,
+      count: data.length,
       message: 'Consumer conversations retrieved successfully'
     });
   } catch (error) {

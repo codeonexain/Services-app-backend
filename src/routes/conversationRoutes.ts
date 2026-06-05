@@ -62,6 +62,7 @@ router.post('/conversation', initializeServices, async (req: Request, res: Respo
     const conversation = await messagingService.createConversation({
       serviceProviderId,
       consumerId,
+      initiatedBy: { type: auth.type, id: auth.sub },
     });
 
     res.status(201).json({ success: true, conversation });
