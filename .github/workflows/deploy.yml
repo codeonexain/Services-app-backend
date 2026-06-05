@@ -21,9 +21,14 @@ jobs:
             set -e
             cd /root/hojaega/hojaega-backend || exit 1
             git pull origin main
-            docker compose -f docker-compose.prod.yml build backend migrate
-            docker compose -f docker-compose.prod.yml run --rm migrate
-            docker compose -f docker-compose.prod.yml up -d
+            if [ ! -f .env.prod ]; then
+              echo "ERROR: .env.prod is missing on the server."
+              echo "Restore it from backup (see .env.prod.example), then redeploy."
+              exit 1
+            fi
+            docker compose --env-file .env.prod -f docker-compose.prod.yml build backend migrate
+            docker compose --env-file .env.prod -f docker-compose.prod.yml run --rm migrate
+            docker compose --env-file .env.prod -f docker-compose.prod.yml up -d
             for i in $(seq 1 30); do
               if docker exec hojaega-backend curl -sf http://localhost:3000/health >/dev/null 2>&1; then
                 echo "Health check passed"

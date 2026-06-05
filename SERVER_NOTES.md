@@ -70,6 +70,7 @@ docker exec -it hojaega-backend-db-1 psql -U postgres -d hojaega_db -c "ALTER TA
 6. **Admin audit log** — JSON lines with `type: "admin_audit"` for consumer/SP views, CNIC file access, etc. Pipe `docker logs` to your log store.
 7. **Reviews** now require at least one message in the conversation (not just an empty chat).
 8. **QA Docker** — `docker-compose.qa.yml` no longer exposes Postgres on host; uses env-based password.
+11. **`.env.prod` on server** — not in git. After `git pull`, the file stays on disk only if it already existed locally. If missing, recreate from `.env.prod.example` before deploy. Deploy workflow fails fast if `.env.prod` is absent.
 9. **CORS** middleware runs before routes in dev and prod.
 10. Run `npm audit` periodically; remove unused NestJS test artifacts.
 
