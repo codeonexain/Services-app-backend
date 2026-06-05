@@ -1,6 +1,7 @@
 import { prismaService } from './prisma.service';
 import { SocketService } from './socket.service';
 import { NotificationService } from './notification.service';
+import { logError } from '../utils/logger';
 
 export interface CreateMessageData {
   conversationId: number;
@@ -29,8 +30,6 @@ export class MessagingService {
   // Create a new conversation between service provider and consumer
   async createConversation(data: CreateConversationData) {
     try {
-      console.log('MessagingService: Creating conversation with data:', data);
-      
       // Check if conversation already exists
       const existingConversation = await prismaService.getPrismaClient().conversation.findUnique({
         where: {
@@ -42,11 +41,8 @@ export class MessagingService {
       });
 
       if (existingConversation) {
-        console.log('MessagingService: Found existing conversation:', existingConversation);
         return existingConversation;
       }
-
-      console.log('MessagingService: No existing conversation found, creating new one...');
 
       // Create new conversation
       const conversation = await prismaService.getPrismaClient().conversation.create({
@@ -64,8 +60,6 @@ export class MessagingService {
         }
       });
 
-      console.log('MessagingService: Conversation created successfully:', conversation);
-
       // Create notifications for new conversation
       if (this.notificationService) {
         try {
@@ -81,10 +75,13 @@ export class MessagingService {
       }
 
       return conversation;
-    } catch (error: any) {
-      console.error('MessagingService: Error creating conversation:', error);
-      console.error('MessagingService: Error stack:', error.stack);
-      throw new Error(`Failed to create conversation: ${error.message || 'Unknown error'}`);
+    } catch (error: unknown) {
+      logError('messaging.createConversation', error, {
+        serviceProviderId: data.serviceProviderId,
+        consumerId: data.consumerId,
+      });
+      const message = error instanceof Error ? error.message : 'Unknown error';
+      throw new Error(`Failed to create conversation: ${message}`);
     }
   }
 
@@ -100,9 +97,6 @@ export class MessagingService {
         throw new Error('Conversation not found');
       }
 
-      // Create message
-      console.log(`Creating message with senderType: ${data.senderType}, senderId: ${data.senderId}`);
-      
       const message = await prismaService.getPrismaClient().message.create({
         data: {
           conversationId: data.conversationId,
@@ -123,8 +117,6 @@ export class MessagingService {
         }
       });
 
-      console.log(`Message created with senderType: ${message.senderType}, senderId: ${message.senderId}`);
-
       // Update conversation last message time
       await prismaService.getPrismaClient().conversation.update({
         where: { id: data.conversationId },
@@ -143,26 +135,20 @@ export class MessagingService {
         : conversation.serviceProviderId;
       const otherUserType = data.senderType === 'service_provider' ? 'consumer' : 'service_provider';
 
-      // Create persistent notification
-      console.log(`Creating notification for message from ${data.senderType} (ID: ${data.senderId}) to conversation ${data.conversationId}`);
-      console.log(`Other user ID: ${otherUserId}, Other user type: ${otherUserType}`);
-      
       if (this.notificationService) {
         try {
-          console.log('Notification service is available, creating message notification...');
           await this.notificationService.createMessageNotification(
             data.conversationId,
             data.senderId,
             data.senderType,
             data.content
           );
-          console.log('Message notification created successfully');
         } catch (error) {
-          console.error('Error creating message notification:', error);
-          // Don't fail the message sending if notification fails
+          logError('messaging.messageNotification', error, {
+            conversationId: data.conversationId,
+            senderId: data.senderId,
+          });
         }
-      } else {
-        console.error('Notification service is not available!');
       }
 
       // Send real-time socket notification

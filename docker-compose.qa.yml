@@ -2,19 +2,17 @@ services:
   db-qa:
     image: postgres:15-alpine
     environment:
-      POSTGRES_USER: hojaega_qa_user
-      POSTGRES_PASSWORD: hojaega_qa_password
-      POSTGRES_DB: hojaega_qa_db
+      POSTGRES_USER: ${POSTGRES_USER:-hojaega_qa_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: ${POSTGRES_DB:-hojaega_qa_db}
     volumes:
       - pgdata-qa:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U hojaega_qa_user -d hojaega_qa_db"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-hojaega_qa_user} -d ${POSTGRES_DB:-hojaega_qa_db}"]
       interval: 10s
       timeout: 5s
       retries: 5
       start_period: 30s
-    ports:
-      - "5433:5432"
     networks:
       - hojaega_net
 
@@ -36,8 +34,6 @@ services:
     environment:
       - DB_HOST=db-qa
       - HEALTHCHECK_PORT=4000
-
-
 
 volumes:
   pgdata-qa:

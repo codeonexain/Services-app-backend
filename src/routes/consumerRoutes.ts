@@ -1,8 +1,25 @@
 import express from 'express';
 import bcrypt from 'bcrypt';
 import { prismaService } from '../services/prisma.service';
-import { CreateConsumerDto, ConsumerResponse } from '../entities/Consumer';
+import { CreateConsumerDto } from '../entities/Consumer';
 import { validateForgotPassword } from '../middleware/validation';
+import { assertRegistrationOtpVerified } from '../services/registrationOtp.service';
+import { sanitizeConsumer } from '../utils/sanitizeResponse';
+import { signAccessToken } from '../utils/jwt';
+import { requireAuth, requireSelfParam, requireUserType } from '../middleware/auth';
+import {
+  buildLockoutResponse,
+  isAccountLocked,
+  nextFailedLoginState,
+  successfulLoginReset,
+} from '../utils/accountLockout';
+import {
+  contactNoWhereClause,
+  toCanonicalContactNo,
+  validateContactNo,
+} from '../utils/contactNo';
+import { logError } from '../utils/logger';
+import { forgotPasswordLimiter, signInLimiter } from '../middleware/rateLimiters';
 
 const router = express.Router();
 
@@ -43,26 +60,32 @@ router.post('/consumer-create', async (req, res) => {
       });
     }
 
-    // Validate contact number format (6-15 digits with optional + prefix)
-    const phoneRegex = /^\+?[0-9]{6,15}$/;
-    if (!phoneRegex.test(contactNo.replace(/[\s\-\(\)]/g, ''))) {
-      return res.status(400).json({ 
+    const phoneCheck = validateContactNo(contactNo);
+    if (!phoneCheck.ok) {
+      return res.status(400).json({
         error: 'Invalid contact number format',
-        message: 'Please enter a valid contact number (6-15 digits with optional + prefix)'
+        message: phoneCheck.message,
       });
     }
+    const canonicalContactNo = phoneCheck.canonical;
 
     // Check if contact number already exists
     const existingConsumer = await prismaService.getPrismaClient().consumer.findFirst({
-      where: {
-        contactNo: contactNo.trim()
-      }
+      where: contactNoWhereClause(canonicalContactNo),
     });
 
     if (existingConsumer) {
       return res.status(400).json({ 
         error: 'Contact number already exists',
         message: 'A consumer with this contact number already exists'
+      });
+    }
+
+    const otpCheck = await assertRegistrationOtpVerified(canonicalContactNo);
+    if (!otpCheck.ok) {
+      return res.status(403).json({
+        error: 'Phone not verified',
+        message: otpCheck.message,
       });
     }
 
@@ -83,26 +106,23 @@ router.post('/consumer-create', async (req, res) => {
       data: {
         name: name.trim(),
         city: city.trim(),
-        contactNo: contactNo.trim(),
+        contactNo: canonicalContactNo,
         pin: hashedPin,
         ...(fcmToken ? { fcmToken: String(fcmToken) } : {})
       }
     });
 
-    const response: ConsumerResponse = {
-      id: consumer.id,
-      name: consumer.name,
-      city: consumer.city,
-      contactNo: consumer.contactNo,
-      pin: consumer.pin,
-      createdAt: consumer.createdAt,
-      updatedAt: consumer.updatedAt
-    };
-
     res.status(201).json({
       success: true,
       message: 'Consumer created successfully',
-      data: response
+      data: sanitizeConsumer({
+        id: consumer.id,
+        name: consumer.name,
+        city: consumer.city,
+        contactNo: consumer.contactNo,
+        createdAt: consumer.createdAt,
+        updatedAt: consumer.updatedAt,
+      }),
     });
 
   } catch (error) {
@@ -115,14 +135,8 @@ router.post('/consumer-create', async (req, res) => {
 });
 
 // Sign in consumer
-router.post('/consumer-signin', async (req, res) => {
+router.post('/consumer-signin', signInLimiter, async (req, res) => {
   try {
-    console.log('Sign-in request received:', {
-      body: req.body,
-      headers: req.headers['content-type'],
-      timestamp: new Date().toISOString()
-    });
-    
     const { contactNo, pin, fcmToken } = req.body;
 
     // Validate required fields
@@ -142,63 +156,71 @@ router.post('/consumer-signin', async (req, res) => {
       });
     }
 
-    // Find consumer by contactNo
     const consumer = await prismaService.getPrismaClient().consumer.findFirst({
-      where: {
-        contactNo: String(contactNo)
-      }
+      where: contactNoWhereClause(String(contactNo)),
     });
 
     if (!consumer) {
       return res.status(401).json({
         error: 'Invalid credentials',
-        message: 'No consumer found with this contact number'
+        message: 'Invalid contact number or PIN',
       });
     }
 
-    // Compare PIN (hashed)
+    if (isAccountLocked(consumer.lockedUntil)) {
+      const lockout = buildLockoutResponse(consumer.lockedUntil!);
+      return res.status(lockout.status).json(lockout.body);
+    }
+
     const pinMatch = await bcrypt.compare(pinString, consumer.pin);
     if (!pinMatch) {
+      const lockState = nextFailedLoginState(consumer.failedLoginAttempts);
+      await prismaService.getPrismaClient().consumer.update({
+        where: { id: consumer.id },
+        data: lockState,
+      });
+      if (lockState.lockedUntil) {
+        const lockout = buildLockoutResponse(lockState.lockedUntil);
+        return res.status(lockout.status).json(lockout.body);
+      }
       return res.status(401).json({
         error: 'Invalid credentials',
-        message: 'PIN is incorrect'
+        message: 'Invalid contact number or PIN',
       });
     }
 
-    // Update FCM token and lastLoginAt
     await prismaService.getPrismaClient().consumer.update({
       where: { id: consumer.id },
       data: {
         ...(fcmToken ? { fcmToken: String(fcmToken) } : {}),
         lastLoginAt: new Date(),
-      } as any,
+        ...successfulLoginReset(),
+      },
     });
 
-    const response: ConsumerResponse = {
-      id: consumer.id,
-      name: consumer.name,
-      city: consumer.city,
+    const token = signAccessToken({
+      sub: consumer.id,
+      type: 'consumer',
       contactNo: consumer.contactNo,
-      pin: consumer.pin,
-      fcmToken: fcmToken || consumer.fcmToken,
-      createdAt: consumer.createdAt,
-      updatedAt: consumer.updatedAt
-    };
+    });
 
     res.json({
       success: true,
       message: 'Consumer signed in successfully',
-      data: response
+      token,
+      data: sanitizeConsumer({
+        id: consumer.id,
+        name: consumer.name,
+        city: consumer.city,
+        contactNo: consumer.contactNo,
+        fcmToken: fcmToken || consumer.fcmToken,
+        createdAt: consumer.createdAt,
+        updatedAt: consumer.updatedAt,
+      }),
     });
 
   } catch (error) {
-    console.error('Error signing in consumer:', error);
-    console.error('Error details:', {
-      message: error instanceof Error ? error.message : 'Unknown error',
-      stack: error instanceof Error ? error.stack : 'No stack trace',
-      requestBody: req.body,
-      timestamp: new Date().toISOString()
-    });
+    logError('consumer-signin', error, { requestBody: req.body as Record<string, unknown> });
     res.status(500).json({ 
       error: 'Internal server error',
       message: 'Failed to sign in consumer. Please try again later.',
@@ -208,7 +230,7 @@ router.post('/consumer-signin', async (req, res) => {
 });
 
 // Forgot password - Reset PIN (Unified for both consumers and service providers)
-router.post('/forgot-password', validateForgotPassword, async (req, res) => {
+router.post('/forgot-password', forgotPasswordLimiter, validateForgotPassword, async (req, res) => {
   try {
     const { contactNo, newPin, otpCode } = req.body;
 
@@ -228,14 +250,15 @@ router.post('/forgot-password', validateForgotPassword, async (req, res) => {
       });
     }
 
-    // Verify OTP first
+    const canonicalContactNo = toCanonicalContactNo(String(contactNo));
+
     const otpRecord = await prismaService.getPrismaClient().otpCode.findFirst({
       where: {
-        contactNo: String(contactNo),
+        ...contactNoWhereClause(canonicalContactNo),
         purpose: 'PIN_RESET',
         consumedAt: null,
       },
-      orderBy: { createdAt: 'desc' }
+      orderBy: { createdAt: 'desc' },
     });
 
     if (!otpRecord) {
@@ -266,32 +289,14 @@ router.post('/forgot-password', validateForgotPassword, async (req, res) => {
       });
     }
 
-    // Normalize contact number for fuzzy matching (similar to OTP request endpoint)
-    const normalized = String(contactNo).replace(/\D/g, '');
-    const lastSeven = normalized.slice(-7);
-
-    // First, try to find a consumer with this contact number (with fuzzy matching)
     let consumer = await prismaService.getPrismaClient().consumer.findFirst({
-      where: {
-        OR: [
-          { contactNo: String(contactNo) },
-          { contactNo: { contains: normalized } },
-          { contactNo: { contains: lastSeven } },
-        ]
-      }
+      where: contactNoWhereClause(canonicalContactNo),
     });
 
-    // If not found as consumer, try to find as service provider
     let serviceProvider = null;
     if (!consumer) {
       serviceProvider = await prismaService.getPrismaClient().serviceProvider.findFirst({
-        where: {
-          OR: [
-            { contactNo: String(contactNo) },
-            { contactNo: { contains: normalized } },
-            { contactNo: { contains: lastSeven } },
-          ]
-        }
+        where: contactNoWhereClause(canonicalContactNo),
       });
     }
 
@@ -310,12 +315,12 @@ router.post('/forgot-password', validateForgotPassword, async (req, res) => {
     if (consumer) {
       await prismaService.getPrismaClient().consumer.update({
         where: { id: consumer.id },
-        data: { pin: hashedNewPin }
+        data: { pin: hashedNewPin, ...successfulLoginReset() },
       });
     } else if (serviceProvider) {
       await prismaService.getPrismaClient().serviceProvider.update({
         where: { id: serviceProvider.id },
-        data: { pin: hashedNewPin }
+        data: { pin: hashedNewPin, ...successfulLoginReset() },
       });
     }
 
@@ -342,7 +347,7 @@ router.post('/forgot-password', validateForgotPassword, async (req, res) => {
 });
 
 // Get conversations for a specific consumer
-router.get('/consumer/:id/conversations', async (req, res) => {
+router.get('/consumer/:id/conversations', requireAuth, requireUserType('consumer'), requireSelfParam('id'), async (req, res) => {
   try {
     const { id } = req.params;
     if (!id) {

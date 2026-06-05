@@ -1,5 +1,8 @@
 import { Router, Request, Response } from 'express';
 import { NotificationService } from '../services/notification.service';
+import { isProductionEnv } from '../utils/env';
+import { requireAuth } from '../middleware/auth';
+import { adminAuth } from '../middleware/adminAuth';
 import { SocketService } from '../services/socket.service';
 
 const router = Router();
@@ -21,35 +24,12 @@ export const initializeNotificationServices = (notifService: NotificationService
 };
 
 // Get notifications for a user
-router.get('/notifications', initializeServices, async (req: Request, res: Response) => {
+router.get('/notifications', requireAuth, initializeServices, async (req: Request, res: Response) => {
   try {
-    const { userId, userType } = req.query;
-
-    if (!userId || !userType) {
-      return res.status(400).json({
-        success: false,
-        message: 'userId and userType are required'
-      });
-    }
-
-    if (!['service_provider', 'consumer'].includes(userType as string)) {
-      return res.status(400).json({
-        success: false,
-        message: 'userType must be either "service_provider" or "consumer"'
-      });
-    }
-
-    const userIdNum = parseInt(userId as string);
-    if (isNaN(userIdNum)) {
-      return res.status(400).json({
-        success: false,
-        message: 'userId must be a valid number'
-      });
-    }
-
+    const auth = req.auth!;
     const notifications = await notificationService.getUserNotifications(
-      userIdNum,
-      userType as 'service_provider' | 'consumer'
+      auth.sub,
+      auth.type,
     );
 
     res.json({
@@ -77,39 +57,24 @@ router.get('/notifications', initializeServices, async (req: Request, res: Respo
 
 
 // Delete notification
-router.delete('/notifications/:id', initializeServices, async (req: Request, res: Response) => {
+router.delete('/notifications/:id', requireAuth, initializeServices, async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
-    const { userId, userType } = req.body;
+    const auth = req.auth!;
 
-    if (!id || !userId || !userType) {
-      return res.status(400).json({
-        success: false,
-        message: 'id, userId, and userType are required'
-      });
-    }
-
-    if (!['service_provider', 'consumer'].includes(userType)) {
-      return res.status(400).json({
-        success: false,
-        message: 'userType must be either "service_provider" or "consumer"'
-      });
+    if (!id) {
+      return res.status(400).json({ success: false, message: 'id is required' });
     }
 
     const notificationId = parseInt(id);
-    const userIdNum = parseInt(userId);
-    
-    if (isNaN(notificationId) || isNaN(userIdNum)) {
-      return res.status(400).json({
-        success: false,
-        message: 'id and userId must be valid numbers'
-      });
+    if (isNaN(notificationId)) {
+      return res.status(400).json({ success: false, message: 'id must be a valid number' });
     }
 
     const success = await notificationService.deleteNotification(
       notificationId,
-      userIdNum,
-      userType
+      auth.sub,
+      auth.type,
     );
 
     if (success) {
@@ -135,6 +100,9 @@ router.delete('/notifications/:id', initializeServices, async (req: Request, res
 
 // Debug endpoint to check all notifications
 router.get('/notifications/debug', initializeServices, async (req: Request, res: Response) => {
+  if (isProductionEnv() || process.env.ENABLE_DEBUG_ROUTES !== 'true') {
+    return res.status(404).json({ success: false, message: 'Not found' });
+  }
   try {
     const allNotifications = await notificationService.getAllNotifications();
     
@@ -155,7 +123,7 @@ router.get('/notifications/debug', initializeServices, async (req: Request, res:
 });
 
 // Create custom notification (admin/system use)
-router.post('/notifications/create', initializeServices, async (req: Request, res: Response) => {
+router.post('/notifications/create', adminAuth, initializeServices, async (req: Request, res: Response) => {
   try {
     const { recipientId, recipientType, title, message } = req.body;
 

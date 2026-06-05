@@ -8,9 +8,7 @@ import consumerRoutes from './routes/consumerRoutes';
 import { prismaService } from './services/prisma.service';
 import { setupSwagger } from './swagger';
 import path from 'path';
-import helmet from 'helmet';
-import compression from 'compression';
-import rateLimit from 'express-rate-limit';
+import { applyCors, applySecurityMiddleware, applyRequestLogging } from './middleware/security';
 import smsRoutes from './routes/smsRoutes';
 import reviewRoutes from './routes/reviewRoutes';
 import { conversationRoutes, initializeConversationServices } from './routes/conversationRoutes';
@@ -19,6 +17,11 @@ import { SocketService } from './services/socket.service';
 import { MessagingService } from './services/messaging.service';
 import { NotificationService } from './services/notification.service';
 import adminRoutes from './routes/adminRoutes';
+import { validateAdminKeyConfig } from './middleware/adminAuth';
+import { validateJwtConfig } from './utils/jwt';
+
+validateAdminKeyConfig();
+validateJwtConfig();
 
 const app = express();
 const prisma = new PrismaClient();
@@ -57,53 +60,20 @@ initializeConversationServices(messagingService, socketService);
 initializeNotificationServices(notificationService);
 
 
-app.use(helmet());
-app.use(compression());
-
-const limiter = rateLimit({
-  windowMs: 15 * 60 * 1000, 
-  max: 100 
-});
-app.use('/api/', limiter);
-
+applySecurityMiddleware(app);
+applyCors(app, [
+  'https://hojaega.pk',
+  'https://qa.hojaega.pk',
+  'https://www.hojaega.pk',
+  'http://localhost:3000',
+  'http://127.0.0.1:3000',
+]);
 
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
-
 setupSwagger(app);
-
-
-app.use((req: Request, res: Response, next: NextFunction) => {
-  const allowedOrigins = [
-    'https://hojaega.pk',
-    'https://qa.hojaega.pk',
-    'https://www.hojaega.pk',
-    'http://localhost:3000',
-    'http://127.0.0.1:3000'
-  ];
-  const origin = req.headers.origin;
-  
-  if (origin && allowedOrigins.includes(origin)) {
-    res.header('Access-Control-Allow-Origin', origin);
-  }
-  
-  res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
-  res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Authorization');
-  res.header('Access-Control-Allow-Credentials', 'true');
-  
-  if (req.method === 'OPTIONS') {
-    res.sendStatus(200);
-  } else {
-    next();
-  }
-});
-
-
-app.use((req: Request, res: Response, next: NextFunction) => {
-  console.log(`${new Date().toISOString()} - ${req.method} ${req.path} - ${req.ip}`);
-  next();
-});
+applyRequestLogging(app);
 
 // Custom route handler for root - must come BEFORE static middleware
 app.get('/', (req: Request, res: Response) => {
@@ -116,9 +86,7 @@ app.get('/', (req: Request, res: Response) => {
 
 app.use(express.static(path.join(__dirname, '../public')));
 
-// Serve uploaded files (CNIC images etc.) under /api/uploads to match frontend ApiConfig.baseUrl
-app.use('/api/uploads', express.static(path.join(__dirname, '../public/uploads')));
-
+// Uploaded files served via GET /api/admin/uploads/file/:filename (admin auth required)
 
 app.use('/api', serviceProviderRoutes);
 app.use('/api', consumerRoutes);

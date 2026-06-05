@@ -1,0 +1,5 @@
+ALTER TABLE "consumers" ADD COLUMN IF NOT EXISTS "failedLoginAttempts" INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE "consumers" ADD COLUMN IF NOT EXISTS "lockedUntil" TIMESTAMP(3);
+
+ALTER TABLE "service_providers" ADD COLUMN IF NOT EXISTS "failedLoginAttempts" INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE "service_providers" ADD COLUMN IF NOT EXISTS "lockedUntil" TIMESTAMP(3);

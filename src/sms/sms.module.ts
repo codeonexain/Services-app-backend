@@ -1,5 +1,4 @@
 import { Injectable } from "@nestjs/common";
-import { SmsController } from './sms.controller';
 import axios from "axios";
 
 @Injectable()

@@ -28,7 +28,50 @@ docker exec -it hojaega-backend-db-1 psql -U postgres -d hojaega_db -c "\d servi
 ### Run migration manually (if drift occurs)
 ```bash
 docker exec -it hojaega-backend-db-1 psql -U postgres -d hojaega_db -c "ALTER TABLE service_providers ADD COLUMN IF NOT EXISTS \"cnicFrontPath\" TEXT, ADD COLUMN IF NOT EXISTS \"cnicBackPath\" TEXT;"
-```
+
+## P0 security (deploy checklist)
+
+1. Set `ADMIN_API_KEY` in `.env.prod` / `.env.qa` (required for admin API + Flutter admin panel).
+2. Run migrations: `npx prisma migrate deploy` (drops plain OTP `code` column, adds `profilePicPath` if pending).
+3. Public `/api/uploads` is removed — admin images: `GET /api/admin/uploads/file/:filename` with `x-admin-key`.
+4. `/sms/send` is disabled in production unless `ENABLE_SMS_ROUTE=true`.
+5. Registration requires consumed OTP within 15 minutes (`GENERIC` purpose after `/api/otp/verify`).
+6. Rotate secrets and remove `.env.prod`/`.env.qa` from git tracking: `git rm --cached .env.prod .env.qa`
+7. Flutter admin builds: `flutter build apk --dart-define=ADMIN_API_KEY=<same-as-backend>`
+
+## P1 JWT auth (deploy checklist)
+
+1. Set `JWT_SECRET` in `.env.prod` / `.env.qa` to a long random string (rotate from placeholder).
+2. Sign-in responses (`consumer-signin`, `sp-signin`) return a `token` field (24h JWT).
+3. Protected routes require `Authorization: Bearer <token>`:
+   - Conversations, messages, notifications, reviews (POST), SP update/delete, user conversation lists
+4. Public routes (no token): registration, OTP, sign-in, `sp-list`, `sp-get`, review reads, cities
+5. Socket.IO: send `{ token }` on `authenticate` event (not raw userId)
+6. Flutter app stores token in SharedPreferences and attaches it via `Network` interceptors
+
+## P2 hardening (deploy checklist)
+
+1. Run migration: `npx prisma migrate deploy` (adds `failedLoginAttempts`, `lockedUntil` on consumers and service providers).
+2. Sign-in lockout: 5 failed PIN attempts locks the account for 15 minutes (HTTP 429).
+3. Rate limits: sign-in 10/15min/IP; OTP request 3/hour/phone; OTP verify 10/15min/phone; forgot-password 5/hour/phone.
+4. Phone numbers normalized to E.164 (`+92...`) on new registrations and OTP records; lookups use exact format variants (no fuzzy `contains`).
+5. Uploads: JPEG/PNG/WebP only, max 5 MB per file; CNIC OCR text no longer logged in production.
+6. Reviews require an existing conversation between consumer and provider (HTTP 403 otherwise).
+7. Postgres port 5432 is not exposed on the host in `docker-compose.prod.yml`; set `POSTGRES_PASSWORD` in `.env.prod`.
+8. Deploy workflow avoids `docker compose down`, runs migrate, and waits for `/health` before finishing.
+
+## P3 polish (deploy checklist)
+
+1. **Rotate secrets** — replace placeholders in `.env.prod` / `.env.qa` (`JWT_SECRET`, `ADMIN_API_KEY`, `POSTGRES_PASSWORD`, `TEXTBEE_API_KEY`). Use `.env.prod.example` as a template.
+2. **Untrack env files from git:** `git rm --cached .env.prod .env.qa` (files stay on disk; already in `.gitignore`).
+3. Run migrations: `npx prisma migrate deploy` (normalizes all `contactNo` to E.164; adds lockout columns if pending).
+4. **Swagger** is disabled in production unless `ENABLE_SWAGGER=true`.
+5. **Rate limits** added for `/api/admin` (60/15min) and `/sms` (10/hour).
+6. **Admin audit log** — JSON lines with `type: "admin_audit"` for consumer/SP views, CNIC file access, etc. Pipe `docker logs` to your log store.
+7. **Reviews** now require at least one message in the conversation (not just an empty chat).
+8. **QA Docker** — `docker-compose.qa.yml` no longer exposes Postgres on host; uses env-based password.
+9. **CORS** middleware runs before routes in dev and prod.
+10. Run `npm audit` periodically; remove unused NestJS test artifacts.
 
 ### Add lastLoginAt columns manually (if drift occurs)
 ```bash

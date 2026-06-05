@@ -1,4 +1,5 @@
 import { PrismaClient } from '@prisma/client';
+import { isProductionEnv } from '../utils/env';
 
 class PrismaService {
   private static instance: PrismaService;
@@ -6,7 +7,7 @@ class PrismaService {
 
   private constructor() {
     this.prisma = new PrismaClient({
-      log: ['query', 'info', 'warn', 'error'],
+      log: isProductionEnv() ? ['warn', 'error'] : ['warn', 'error'],
     });
   }
 

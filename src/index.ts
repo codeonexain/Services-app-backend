@@ -1,6 +1,8 @@
+import 'dotenv/config';
 import express from 'express';
-import { Request, Response, NextFunction } from 'express';
+import { Request, Response } from 'express';
 import { createServer } from 'http';
+import path from 'path';
 import { serviceProviderRoutes } from './routes/serviceProviderRoutes';
 import { otpRoutes } from './routes/otpRoutes';
 import consumerRoutes from './routes/consumerRoutes';
@@ -12,32 +14,36 @@ import { MessagingService } from './services/messaging.service';
 import { NotificationService } from './services/notification.service';
 import { setupSwagger } from './swagger';
 import reviewRoutes from './routes/reviewRoutes';
+import smsRoutes from './routes/smsRoutes';
+import adminRoutes from './routes/adminRoutes';
+import { validateAdminKeyConfig } from './middleware/adminAuth';
+import { validateJwtConfig } from './utils/jwt';
+import { applyCors, applySecurityMiddleware } from './middleware/security';
+
+validateAdminKeyConfig();
+validateJwtConfig();
 
 const app = express();
 const server = createServer(app);
 const PORT = process.env.PORT || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
 
-// Initialize socket and messaging services
 const socketService = new SocketService(server);
 const messagingService = new MessagingService(socketService);
 const notificationService = new NotificationService(socketService);
 
-// Set notification service in messaging service
 messagingService.setNotificationService(notificationService);
-
-// Initialize conversation routes with services
 initializeConversationServices(messagingService, socketService);
-
-// Initialize notification routes with services
 initializeNotificationServices(notificationService);
 
+applySecurityMiddleware(app);
+applyCors(app, ['http://localhost:3000', 'http://127.0.0.1:3000']);
+
+app.use(express.json({ limit: '10mb' }));
+app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+
 setupSwagger(app);
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
-import path from 'path';
-import smsRoutes from './routes/smsRoutes';
-import adminRoutes from './routes/adminRoutes';
+
 app.use('/api', serviceProviderRoutes);
 app.use('/api', consumerRoutes);
 app.use('/api', otpRoutes);
@@ -47,117 +53,39 @@ app.use('/sms', smsRoutes);
 app.use('/api/reviews', reviewRoutes);
 app.use('/api/admin', adminRoutes);
 
-// Serve uploaded static files (CNIC images under public/uploads)
-app.use('/uploads', express.static(path.join(__dirname, '..', 'public', 'uploads')));
-// Also expose under /api/uploads to match frontend ApiConfig.baseUrl which includes '/api'
-app.use('/api/uploads', express.static(path.join(__dirname, '..', 'public', 'uploads')));
-
-// CORS middleware for localhost (will be updated to Hojaega.pk when deployed)
-app.use((req: Request, res: Response, next: NextFunction) => {
-  const allowedOrigins = ['http://localhost:3000', 'http://127.0.0.1:3000'];
-  const origin = req.headers.origin;
-  
-  if (origin && allowedOrigins.includes(origin)) {
-    res.header('Access-Control-Allow-Origin', origin);
-  }
-  
-  res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
-  res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Authorization');
-  res.header('Access-Control-Allow-Credentials', 'true');
-  
-  if (req.method === 'OPTIONS') {
-    res.sendStatus(200);
-  } else {
-    next();
-  }
-});
-
-// Health check endpoint
 app.get('/health', (req: Request, res: Response) => {
-  res.json({ 
-    status: 'OK', 
+  res.json({
+    status: 'OK',
     message: 'Service Provider API is running',
     timestamp: new Date().toISOString(),
     version: process.env.npm_package_version || '1.0.0',
-    environment: process.env.NODE_ENV || 'development'
+    environment: process.env.NODE_ENV || 'development',
   });
 });
 
-// Root endpoint
 app.get('/', (req: Request, res: Response) => {
   res.json({
     message: 'Welcome to Service Provider API',
     domain: 'localhost:3000 (Development)',
     version: process.env.npm_package_version || '1.0.0',
     endpoints: {
-      health: 'http://localhost:3000/health',
-      api: 'http://localhost:3000/api',
-      documentation: 'http://localhost:3000/api/docs',
-      spEndpoints: {
-        create: 'http://localhost:3000/api/sp-create',
-        list: 'http://localhost:3000/api/sp-list',
-        get: 'http://localhost:3000/api/sp-get/{id}',
-        update: 'http://localhost:3000/api/sp-update/{id}',
-        delete: 'http://localhost:3000/api/sp-delete/{id}',
-        filter: 'http://localhost:3000/api/sp-filter (POST)',
-        stats: 'http://localhost:3000/api/sp-stats',
-        cities: 'http://localhost:3000/api/cities',
-        signin: 'http://localhost:3000/api/sp-signin',
-        conversations: 'http://localhost:3000/api/sp/{id}/conversations (GET) - Get all conversations for a service provider'
-      },
-      consumerEndpoints: {
-        create: 'http://localhost:3000/api/consumer-create',
-        signin: 'http://localhost:3000/api/consumer-signin',
-        forgotPassword: 'http://localhost:3000/api/forgot-password (POST)',
-        conversations: 'http://localhost:3000/api/consumer/{id}/conversations (GET) - Get all conversations for a consumer'
-      },
-      otpEndpoints: {
-        request: 'http://localhost:3000/api/otp/request (POST)',
-        verify: 'http://localhost:3000/api/otp/verify (POST)',
-        pinResetRequest: 'http://localhost:3000/api/otp/pin-reset-request (POST)'
-      },
-      pinResetEndpoints: {
-        unified: 'http://localhost:3000/api/forgot-password (POST) - Works for both consumers and service providers'
-      },
-      conversationEndpoints: {
-        // Conversation Management
-        createConversation: 'http://localhost:3000/api/conversation (POST) - Create new conversation',
-        updateStatus: 'http://localhost:3000/api/conversation/{id}/status (PUT)',
-        // Message Management
-        sendMessage: 'http://localhost:3000/api/message (POST) - Simple API: only requires id and content',
-        getMessagesSimple: 'http://localhost:3000/api/messages?id={conversationId} (GET) - Fetch all messages by conversation id',
-        markAsRead: 'http://localhost:3000/api/conversation/{id}/read (PUT)',
-      },
-      reviewEndpoints: {
-        submit: 'http://localhost:3000/api/reviews (POST)',
-        providerReviews: 'http://localhost:3000/api/reviews/provider/{id}',
-        consumerReviews: 'http://localhost:3000/api/reviews/consumer/{id}',
-        providerAverage: 'http://localhost:3000/api/reviews/provider/{id}/average'
-      },
+      health: `http://localhost:${PORT}/health`,
+      api: `http://localhost:${PORT}/api`,
+      documentation: `http://localhost:${PORT}/api-docs`,
+    },
+  });
+});
 
-      notificationEndpoints: {
-        getNotifications: 'http://localhost:3000/api/notifications?userId={id}&userType={type} (GET) - Get all notifications for a user',
-        deleteNotification: 'http://localhost:3000/api/notifications/{id} (DELETE) - Delete notification',
-        createNotification: 'http://localhost:3000/api/notifications/create (POST) - Create custom notification (admin/system use)'
-      }
-
-    } 
-  }); 
-}); 
-
-// Database connection and server startup
 async function startServer() {
   try {
     await prismaService.connect();
-    
+
     server.listen(Number(PORT), String(HOST), () => {
       console.log('Service Provider API is running!');
       console.log(`Server: http://${HOST}:${PORT}`);
       console.log(`Socket.IO server is running on the same port`);
-      // ...existing logs...
     });
-
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Database connection failed:', error);
     process.exit(1);
   }

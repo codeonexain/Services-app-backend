@@ -2,8 +2,8 @@
   "openapi": "3.0.0",
   "info": {
     "title": "Service Provider & Consumer API",
-    "version": "1.0.0",
-    "description": "API for managing service providers and consumers"
+    "version": "2.0.0",
+    "description": "Hojaega.pk REST API for service providers, consumers, messaging, and reviews.\n\n## Authentication\n- **JWT (Bearer):** Obtained from `POST /api/consumer-signin` or `POST /api/sp-signin`. Required for conversations, messages, notifications, review submission, and SP update/delete.\n- **Admin key:** Header `x-admin-key` for `/api/admin/*` routes (CNIC/profile image access).\n\n## Security notes\n- Phone numbers use canonical E.164 (`+923001234567`).\n- Registration requires OTP verification within 15 minutes (`GENERIC` purpose).\n- Sign-in: 5 failed PIN attempts locks account for 15 min (HTTP 429).\n- Rate limits: sign-in 10/15min/IP; OTP request 3/hour/phone; OTP verify 10/15min/phone.\n- Uploads: JPEG/PNG/WebP only, max 5 MB. CNIC images are **not** public — use admin file endpoint.\n- Reviews require JWT (consumer) and at least one message exchanged with the provider.\n- `/api-docs` disabled in production unless `ENABLE_SWAGGER=true`.\n- `POST /sms/send` disabled in production unless `ENABLE_SMS_ROUTE=true`."
   },
   "servers": [
     {
@@ -31,13 +31,31 @@
     {
       "name": "Reviews",
       "description": "Provider reviews and ratings"
+    },
+    {
+      "name": "Conversations",
+      "description": "Messaging between consumers and service providers (JWT required)"
+    },
+    {
+      "name": "Notifications",
+      "description": "Push notification records (JWT required)"
+    },
+    {
+      "name": "Admin",
+      "description": "Admin panel API — requires x-admin-key header"
+    },
+    {
+      "name": "SMS",
+      "description": "Direct SMS relay (disabled in production by default)"
     }
   ],
   "paths": {
     "/api/reviews": {
       "post": {
         "summary": "Submit a review for a service provider",
+        "description": "Requires JWT (consumer). Consumer ID is taken from the token — do not send consumerId in the body. Requires at least one message exchanged with the provider in chat.",
         "tags": ["Reviews"],
+        "security": [{ "bearerAuth": [] }],
         "requestBody": {
           "required": true,
           "content": {
@@ -48,7 +66,10 @@
         },
         "responses": {
           "201": { "description": "Review submitted successfully" },
-          "400": { "description": "Invalid review data" }
+          "400": { "description": "Invalid review data or duplicate review" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "description": "No chat messages with this provider" },
+          "429": { "$ref": "#/components/responses/RateLimited" }
         }
       }
     },
@@ -68,12 +89,16 @@
     "/api/reviews/consumer/{id}": {
       "get": {
         "summary": "Get all reviews by a consumer",
+        "description": "Requires JWT (consumer). Path id must match the authenticated consumer.",
         "tags": ["Reviews"],
+        "security": [{ "bearerAuth": [] }],
         "parameters": [
           { "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }
         ],
         "responses": {
           "200": { "description": "List of reviews" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "description": "Can only view your own reviews" },
           "404": { "description": "Consumer not found" }
         }
       }
@@ -94,7 +119,7 @@
     "/api/sp-create": {
       "post": {
         "summary": "Create a new service provider",
-        "description": "Accepts multipart/form-data. Upload CNIC front, CNIC back, and profile picture as files. All images are stored under public/uploads/cnic/. CNIC images are OCR-verified for date of birth (must be 18+).",
+        "description": "Accepts multipart/form-data. Requires prior OTP verification (GENERIC purpose, consumed within 15 min). Upload CNIC front, CNIC back, and profile picture (JPEG/PNG/WebP, max 5 MB each). Images stored privately under uploads/cnic/. CNIC OCR verifies age 18+. contactNo stored as E.164 (+92...).",
         "tags": ["Service Providers"],
         "requestBody": {
           "required": true,
@@ -123,8 +148,12 @@
             }
           },
           "400": {
-            "description": "Validation error, missing images, CNIC verification failed, or under 18"
-          }
+            "description": "Validation error, missing images, invalid file type, CNIC verification failed, or under 18"
+          },
+          "403": {
+            "description": "Phone not verified — complete OTP verification before registering"
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" }
         }
       }
     },
@@ -166,6 +195,9 @@
     "/api/sp-update/{id}": {
       "put": {
         "summary": "Update a service provider by ID",
+        "description": "Requires JWT (service_provider). Path id must match authenticated user.",
+        "tags": ["Service Providers"],
+        "security": [{ "bearerAuth": [] }],
         "parameters": [
           {
             "name": "id",
@@ -193,6 +225,8 @@
           "400": {
             "description": "Validation error"
           },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "description": "Forbidden — wrong user type or id mismatch" },
           "404": {
             "description": "Service provider not found"
           }
@@ -202,6 +236,9 @@
     "/api/sp-delete/{id}": {
       "delete": {
         "summary": "Delete a service provider by ID",
+        "description": "Requires JWT (service_provider). Path id must match authenticated user.",
+        "tags": ["Service Providers"],
+        "security": [{ "bearerAuth": [] }],
         "parameters": [
           {
             "name": "id",
@@ -216,6 +253,8 @@
           "200": {
             "description": "Service provider deleted successfully"
           },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "description": "Forbidden — wrong user type or id mismatch" },
           "404": {
             "description": "Service provider not found"
           }
@@ -265,31 +304,20 @@
     "/api/sp-signin": {
       "post": {
         "summary": "Sign in service provider",
-        "description": "Authenticate service provider using 4-digit PIN",
+        "description": "Authenticate with contactNo (E.164) and 4-digit PIN. Returns JWT token (24h). Rate limited: 10 attempts per 15 min per IP. Account locked for 15 min after 5 failed PIN attempts.",
         "tags": ["Service Providers"],
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "pin": { 
-                    "type": "string", 
-                    "description": "4-digit PIN code",
-                    "pattern": "^[0-9]{4}$",
-                    "minLength": 4,
-                    "maxLength": 4,
-                    "example": "1234"
-                  }
-                },
-                "required": ["pin"]
-              },
+              "schema": { "$ref": "#/components/schemas/SignInRequest" },
               "examples": {
                 "signinServiceProvider": {
                   "summary": "Sign in credentials",
                   "value": {
-                    "pin": "123456"
+                    "contactNo": "+923001234567",
+                    "pin": "1234",
+                    "fcmToken": "optional-fcm-token"
                   }
                 }
               }
@@ -301,14 +329,7 @@
             "description": "Service provider signed in successfully",
             "content": {
               "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "success": { "type": "boolean" },
-                    "message": { "type": "string" },
-                    "data": { "$ref": "#/components/schemas/ServiceProviderResponse" }
-                  }
-                }
+                "schema": { "$ref": "#/components/schemas/SignInResponse" }
               }
             }
           },
@@ -327,19 +348,9 @@
             }
           },
           "401": {
-            "description": "Unauthorized - invalid credentials",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": { "type": "string" },
-                    "message": { "type": "string" }
-                  }
-                }
-              }
-            }
+            "description": "Invalid contact number or PIN"
           },
+          "429": { "$ref": "#/components/responses/AccountLocked" },
           "500": {
             "description": "Internal server error"
           }
@@ -349,6 +360,7 @@
     "/api/otp/request": {
       "post": {
         "summary": "Request an OTP code",
+        "description": "Rate limited: 3 requests per hour per phone. Omit purpose for registration (GENERIC). Use purpose SIGN_IN for sign-in on new device. contactNo in E.164 format (+92...).",
         "tags": ["OTP"],
         "requestBody": {
           "required": true,
@@ -358,11 +370,19 @@
                 "$ref": "#/components/schemas/OtpRequest"
               },
               "examples": {
-                "spSignin": {
-                  "summary": "OTP for SP sign-in",
+                "registration": {
+                  "summary": "OTP for new account registration",
                   "value": {
-                    "contactNo": "922003753912",
-                    "purpose": "SP_SIGNIN",
+                    "contactNo": "+923001234567",
+                    "length": 6,
+                    "ttlSeconds": 300
+                  }
+                },
+                "signIn": {
+                  "summary": "OTP for sign-in on new device",
+                  "value": {
+                    "contactNo": "+923001234567",
+                    "purpose": "SIGN_IN",
                     "length": 6,
                     "ttlSeconds": 300
                   }
@@ -383,12 +403,13 @@
             }
           },
           "404": {
-            "description": "No account found with this contact number (for SP_SIGNIN)"
+            "description": "No account found (SIGN_IN purpose)"
           },
           "409": {
-            "description": "Account with this contact number already exists (for non-SP_SIGNIN)"
+            "description": "Account already exists (registration)"
           },
           "400": { "description": "Validation error" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
           "500": { "description": "Internal server error" }
         }
       }
@@ -396,6 +417,7 @@
     "/api/otp/verify": {
       "post": {
         "summary": "Verify an OTP code",
+        "description": "Rate limited: 10 attempts per 15 min per phone. Locks OTP after 5 failed attempts — request a new OTP.",
         "tags": ["OTP"],
         "requestBody": {
           "required": true,
@@ -425,6 +447,7 @@
           "404": { "description": "No active OTP found" },
           "400": { "description": "OTP expired or missing fields" },
           "401": { "description": "Invalid OTP" },
+          "429": { "description": "Too many failed attempts or rate limit exceeded" },
           "500": { "description": "Internal server error" }
         }
       }
@@ -432,7 +455,7 @@
          "/api/consumer-create": {
        "post": {
          "summary": "Create a new consumer",
-         "description": "Creates a new consumer with name, city, and 6-digit PIN. Validates that the consumer doesn't already exist with the same name and city combination.",
+         "description": "Creates a new consumer with name, city, contactNo (E.164), and 4-digit PIN. Requires prior OTP verification (GENERIC, consumed within 15 min). PIN hash never returned in responses.",
          "tags": ["Consumers"],
          "requestBody": {
            "required": true,
@@ -447,7 +470,8 @@
                    "value": {
                      "name": "John Doe",
                      "city": "Karachi",
-                     "pin": "123456"
+                     "contactNo": "+923001234567",
+                     "pin": "1234"
                    }
                  }
                }
@@ -484,8 +508,11 @@
                }
              }
            },
+           "403": {
+             "description": "Phone not verified — complete OTP verification before registering"
+           },
            "409": {
-             "description": "Conflict - consumer already exists with same name and city",
+             "description": "Conflict - contact number already exists",
              "content": {
                "application/json": {
                  "schema": {
@@ -507,20 +534,20 @@
            "/api/consumer-signin": {
         "post": {
           "summary": "Sign in consumer",
-          "description": "Authenticate consumer using 6-digit PIN",
+          "description": "Authenticate with contactNo (E.164) and 4-digit PIN. Returns JWT token (24h). Rate limited: 10/15min/IP. Account locked 15 min after 5 failed PIN attempts.",
          "tags": ["Consumers"],
          "requestBody": {
            "required": true,
            "content": {
              "application/json": {
-               "schema": {
-                 "$ref": "#/components/schemas/ConsumerSignIn"
-               },
-                               "examples": {
+               "schema": { "$ref": "#/components/schemas/SignInRequest" },
+               "examples": {
                   "signinConsumer": {
                     "summary": "Sign in credentials",
                     "value": {
-                      "pin": "123456"
+                      "contactNo": "+923001234567",
+                      "pin": "1234",
+                      "fcmToken": "optional-fcm-token"
                     }
                   }
                 }
@@ -532,14 +559,7 @@
              "description": "Consumer signed in successfully",
              "content": {
                "application/json": {
-                 "schema": {
-                   "type": "object",
-                   "properties": {
-                     "success": { "type": "boolean" },
-                     "message": { "type": "string" },
-                     "data": { "$ref": "#/components/schemas/ConsumerResponse" }
-                   }
-                 }
+                 "schema": { "$ref": "#/components/schemas/SignInResponse" }
                }
              }
            },
@@ -558,19 +578,9 @@
              }
            },
            "401": {
-             "description": "Unauthorized - invalid credentials",
-             "content": {
-               "application/json": {
-                 "schema": {
-                   "type": "object",
-                   "properties": {
-                     "error": { "type": "string" },
-                     "message": { "type": "string" }
-                   }
-                 }
-               }
-             }
+             "description": "Invalid contact number or PIN"
            },
+           "429": { "$ref": "#/components/responses/AccountLocked" },
            "500": {
              "description": "Internal server error"
            }
@@ -578,56 +588,95 @@
        }
      },
 
-    "/api/uploads/cnic/{filename}": {
+    "/api/admin/uploads/file/{filename}": {
       "get": {
-        "summary": "Serve uploaded CNIC or profile picture",
-        "description": "Returns the image file for paths stored in cnicFrontPath, cnicBackPath, or profilePicPath (e.g. /uploads/cnic/{filename}).",
-        "tags": ["Service Providers"],
+        "summary": "Serve uploaded CNIC or profile picture (admin only)",
+        "description": "Replaces the removed public /api/uploads endpoint. Requires x-admin-key. Access is audit-logged.",
+        "tags": ["Admin"],
+        "security": [{ "adminApiKey": [] }],
         "parameters": [
           {
             "name": "filename",
             "in": "path",
             "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "description": "Image filename from cnicFrontPath, cnicBackPath, or profilePicPath",
+            "schema": { "type": "string" },
+            "description": "Basename from cnicFrontPath, cnicBackPath, or profilePicPath",
             "example": "1738123458-ghi789.jpg"
           }
         ],
         "responses": {
           "200": {
-            "description": "Image file (JPEG, PNG, etc.)",
+            "description": "Image file (JPEG, PNG, or WebP)",
             "content": {
               "image/*": {
                 "schema": { "type": "string", "format": "binary" }
               }
             }
           },
-          "404": {
-            "description": "File not found"
-          }
+          "403": { "description": "Invalid or missing admin key" },
+          "404": { "description": "File not found" },
+          "429": { "$ref": "#/components/responses/RateLimited" }
         }
       }
-    }
-      ,
+    },
   "/api/forgot-password": {
         "post": {
-          "summary": "Forgot password for consumer",
-          "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object"}}}},
-          "responses": {"200": {"description": "Success"}, "400": {"description": "Error"}}
+          "summary": "Reset PIN (consumer or service provider)",
+          "description": "Requires consumed PIN_RESET OTP. Rate limited: 5/hour/phone. Resets sign-in lockout on success.",
+          "tags": ["Consumers"],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ForgotPasswordRequest" }
+              }
+            }
+          },
+          "responses": {
+            "200": { "description": "PIN reset successfully" },
+            "400": { "description": "Invalid PIN format or expired OTP" },
+            "401": { "description": "Invalid OTP" },
+            "404": { "description": "No active OTP or user not found" },
+            "429": { "$ref": "#/components/responses/RateLimited" }
+          }
         }
       },
   "/api/consumer/{id}/conversations": {
         "get": {
           "summary": "Get consumer conversations",
-          "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}],
-          "responses": {"200": {"description": "Success"}, "404": {"description": "Not found"}}
+          "description": "Requires JWT (consumer). Path id must match authenticated user.",
+          "tags": ["Conversations"],
+          "security": [{ "bearerAuth": [] }],
+          "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "integer"}}],
+          "responses": {
+            "200": { "description": "List of conversations" },
+            "401": { "$ref": "#/components/responses/Unauthorized" },
+            "403": { "description": "Can only view your own conversations" },
+            "404": {"description": "Not found"}
+          }
+        }
+      },
+  "/api/sp/{id}/conversations": {
+        "get": {
+          "summary": "Get service provider conversations",
+          "description": "Requires JWT (service_provider). Path id must match authenticated user.",
+          "tags": ["Conversations"],
+          "security": [{ "bearerAuth": [] }],
+          "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "integer"}}],
+          "responses": {
+            "200": { "description": "List of conversations" },
+            "401": { "$ref": "#/components/responses/Unauthorized" },
+            "403": { "description": "Can only view your own conversations" },
+            "404": {"description": "Not found"}
+          }
         }
       },
   "/api/conversation": {
         "post": {
-          "summary": "Create a new conversation between a service provider and a consumer.",
+          "summary": "Create a new conversation between a service provider and a consumer",
+          "description": "Requires JWT. Authenticated user must be one of the participants.",
+          "tags": ["Conversations"],
+          "security": [{ "bearerAuth": [] }],
           "requestBody": {
             "required": true,
             "content": {
@@ -681,21 +730,33 @@
                 }
               }
             },
-            "400": { "description": "Invalid request body" }
+            "400": { "description": "Invalid request body" },
+            "401": { "$ref": "#/components/responses/Unauthorized" },
+            "403": { "description": "Not a participant in this conversation" }
           }
         }
       },
   "/api/conversation/{id}/status": {
         "put": {
           "summary": "Update conversation status",
-          "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}],
-          "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object"}}}},
-          "responses": {"200": {"description": "Updated"}, "400": {"description": "Error"}}
+          "tags": ["Conversations"],
+          "security": [{ "bearerAuth": [] }],
+          "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "integer"}}],
+          "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "properties": {"status": {"type": "string"}}}}}},
+          "responses": {
+            "200": {"description": "Updated"},
+            "401": { "$ref": "#/components/responses/Unauthorized" },
+            "403": {"description": "Forbidden"},
+            "400": {"description": "Error"}
+          }
         }
       },
   "/api/message": {
         "post": {
-          "summary": "Send a message to an existing conversation using conversation id, content, and sender type.",
+          "summary": "Send a message to a conversation",
+          "description": "Requires JWT. senderId and senderType are derived from the token — only id (conversationId) and content are required in practice; senderType in body must match JWT user type.",
+          "tags": ["Conversations"],
+          "security": [{ "bearerAuth": [] }],
           "requestBody": {
             "required": true,
             "content": {
@@ -766,21 +827,37 @@
                 }
               }
             },
-            "400": { "description": "Invalid request body" }
+            "400": { "description": "Invalid request body" },
+            "401": { "$ref": "#/components/responses/Unauthorized" },
+            "403": { "description": "Not a conversation participant" }
           }
         }
       },
   "/api/messages": {
         "get": {
-          "summary": "Get messages",
-          "responses": {"200": {"description": "Success"}}
+          "summary": "Get messages for a conversation",
+          "description": "Requires JWT. Query param id = conversationId. User must be a participant.",
+          "tags": ["Conversations"],
+          "security": [{ "bearerAuth": [] }],
+          "parameters": [{"name": "id", "in": "query", "required": true, "schema": {"type": "integer"}, "description": "Conversation ID"}],
+          "responses": {
+            "200": {"description": "List of messages"},
+            "401": { "$ref": "#/components/responses/Unauthorized" },
+            "403": {"description": "Forbidden"}
+          }
         }
       },
   "/api/conversation/{id}/read": {
         "put": {
           "summary": "Mark conversation as read",
-          "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}],
-          "responses": {"200": {"description": "Success"}}
+          "tags": ["Conversations"],
+          "security": [{ "bearerAuth": [] }],
+          "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "integer"}}],
+          "responses": {
+            "200": {"description": "Success"},
+            "401": { "$ref": "#/components/responses/Unauthorized" },
+            "403": {"description": "Forbidden"}
+          }
         }
       },
   "/api/conversation/create": {
@@ -864,57 +941,277 @@
       },
   "/api/notifications": {
         "get": {
-          "summary": "Get notifications",
-          "responses": {"200": {"description": "Success"}}
+          "summary": "Get notifications for authenticated user",
+          "description": "Requires JWT. userId and userType derived from token (query params ignored for auth).",
+          "tags": ["Notifications"],
+          "security": [{ "bearerAuth": [] }],
+          "responses": {
+            "200": {"description": "List of notifications"},
+            "401": { "$ref": "#/components/responses/Unauthorized" }
+          }
         }
       },
   "/api/notifications/{id}": {
         "delete": {
           "summary": "Delete notification",
-          "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}],
-          "responses": {"200": {"description": "Deleted"}, "404": {"description": "Not found"}}
+          "tags": ["Notifications"],
+          "security": [{ "bearerAuth": [] }],
+          "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "integer"}}],
+          "responses": {
+            "200": {"description": "Deleted"},
+            "401": { "$ref": "#/components/responses/Unauthorized" },
+            "403": {"description": "Not your notification"},
+            "404": {"description": "Not found"}
+          }
         }
       },
   "/api/notifications/create": {
         "post": {
-          "summary": "Create notification",
+          "summary": "Create notification (admin only)",
+          "tags": ["Notifications", "Admin"],
+          "security": [{ "adminApiKey": [] }],
           "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object"}}}},
-          "responses": {"201": {"description": "Created"}, "400": {"description": "Error"}}
+          "responses": {
+            "201": {"description": "Created"},
+            "403": {"description": "Invalid admin key"},
+            "400": {"description": "Error"}
+          }
         }
       },
   "/api/otp/pin-reset-request": {
         "post": {
-          "summary": "Request OTP for pin reset",
-          "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object"}}}},
-          "responses": {"200": {"description": "Success"}, "400": {"description": "Error"}}
+          "summary": "Request OTP for PIN reset",
+          "description": "Rate limited: 3/hour/phone. Account must exist. Use with POST /api/forgot-password after verify.",
+          "tags": ["OTP"],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "contactNo": { "type": "string", "example": "+923001234567" },
+                    "length": { "type": "integer", "example": 6 },
+                    "ttlSeconds": { "type": "integer", "example": 300 }
+                  },
+                  "required": ["contactNo"]
+                }
+              }
+            }
+          },
+          "responses": {
+            "201": {"description": "PIN reset OTP sent"},
+            "404": {"description": "No account found"},
+            "429": { "$ref": "#/components/responses/RateLimited" },
+            "400": {"description": "Error"}
+          }
         }
       },
-  "/api/send": {
+  "/sms/send": {
         "post": {
-          "summary": "Send SMS",
-          "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object"}}}},
-          "responses": {"200": {"description": "Sent"}, "400": {"description": "Error"}}
+          "summary": "Send SMS directly",
+          "description": "Disabled in production unless ENABLE_SMS_ROUTE=true. Rate limited: 10/hour. Prefer /api/otp/request for OTP delivery.",
+          "tags": ["SMS"],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "phone": { "type": "string" },
+                    "message": { "type": "string" }
+                  },
+                  "required": ["phone", "message"]
+                }
+              }
+            }
+          },
+          "responses": {
+            "200": {"description": "Sent"},
+            "403": {"description": "Disabled in production"},
+            "429": { "$ref": "#/components/responses/RateLimited" },
+            "400": {"description": "Missing phone or message"}
+          }
         }
       },
-      "/sp/{id}/conversations": {
+  "/api/admin/stats": {
         "get": {
-          "summary": "Get service provider conversations",
-          "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}],
-          "responses": {"200": {"description": "Success"}, "404": {"description": "Not found"}}
+          "summary": "Admin dashboard stats",
+          "tags": ["Admin"],
+          "security": [{ "adminApiKey": [] }],
+          "responses": {
+            "200": {"description": "Counts of consumers and service providers"},
+            "403": {"description": "Invalid admin key"},
+            "429": { "$ref": "#/components/responses/RateLimited" }
+          }
         }
-    }
+      },
+  "/api/admin/consumers": {
+        "get": {
+          "summary": "List all consumers",
+          "tags": ["Admin"],
+          "security": [{ "adminApiKey": [] }],
+          "responses": { "200": {"description": "Consumer list"}, "403": {"description": "Forbidden"} }
+        }
+      },
+  "/api/admin/service-providers": {
+        "get": {
+          "summary": "List all service providers",
+          "tags": ["Admin"],
+          "security": [{ "adminApiKey": [] }],
+          "responses": { "200": {"description": "Service provider list with CNIC paths"}, "403": {"description": "Forbidden"} }
+        }
+      },
+  "/api/admin/consumers/{id}": {
+        "get": {
+          "summary": "Get consumer details",
+          "tags": ["Admin"],
+          "security": [{ "adminApiKey": [] }],
+          "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "integer"}}],
+          "responses": { "200": {"description": "Consumer details (PIN excluded)"}, "404": {"description": "Not found"} }
+        }
+      },
+  "/api/admin/service-providers/{id}": {
+        "get": {
+          "summary": "Get service provider details",
+          "tags": ["Admin"],
+          "security": [{ "adminApiKey": [] }],
+          "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "integer"}}],
+          "responses": { "200": {"description": "SP details (PIN excluded)"}, "404": {"description": "Not found"} }
+        }
+      },
+  "/api/admin/conversations": {
+        "get": {
+          "summary": "Paginated conversations for admin panel",
+          "tags": ["Admin"],
+          "security": [{ "adminApiKey": [] }],
+          "parameters": [
+            {"name": "page", "in": "query", "schema": {"type": "integer", "default": 1}},
+            {"name": "perPage", "in": "query", "schema": {"type": "integer", "default": 20}}
+          ],
+          "responses": { "200": {"description": "Paginated conversation list"} }
+        }
+      }
   },
   "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "JWT from consumer-signin or sp-signin (24h expiry)"
+      },
+      "adminApiKey": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "x-admin-key",
+        "description": "Admin API key (ADMIN_API_KEY env var)"
+      }
+    },
+    "responses": {
+      "Unauthorized": {
+        "description": "Missing or invalid JWT",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "properties": {
+                "error": { "type": "string", "example": "Unauthorized" },
+                "message": { "type": "string" }
+              }
+            }
+          }
+        }
+      },
+      "RateLimited": {
+        "description": "Too many requests",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "properties": {
+                "error": { "type": "string", "example": "Too many requests" },
+                "message": { "type": "string" }
+              }
+            }
+          }
+        }
+      },
+      "AccountLocked": {
+        "description": "Account locked after too many failed sign-in attempts",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "properties": {
+                "error": { "type": "string", "example": "Account locked" },
+                "message": { "type": "string" },
+                "lockedUntil": { "type": "string", "format": "date-time" },
+                "retryAfterSeconds": { "type": "integer" }
+              }
+            }
+          }
+        }
+      }
+    },
     "schemas": {
+      "SignInRequest": {
+        "type": "object",
+        "properties": {
+          "contactNo": {
+            "type": "string",
+            "description": "E.164 format",
+            "example": "+923001234567"
+          },
+          "pin": {
+            "type": "string",
+            "description": "4-digit PIN",
+            "pattern": "^[0-9]{4}$",
+            "example": "1234"
+          },
+          "fcmToken": {
+            "type": "string",
+            "description": "Optional Firebase push token"
+          }
+        },
+        "required": ["contactNo", "pin"]
+      },
+      "SignInResponse": {
+        "type": "object",
+        "properties": {
+          "success": { "type": "boolean", "example": true },
+          "message": { "type": "string" },
+          "token": {
+            "type": "string",
+            "description": "JWT access token (24h)"
+          },
+          "data": {
+            "description": "User profile (PIN never included)"
+          }
+        }
+      },
+      "ForgotPasswordRequest": {
+        "type": "object",
+        "properties": {
+          "contactNo": { "type": "string", "example": "+923001234567" },
+          "newPin": {
+            "type": "string",
+            "pattern": "^[0-9]{4}$",
+            "example": "5678"
+          },
+          "otpCode": { "type": "string", "example": "123456" }
+        },
+        "required": ["contactNo", "newPin", "otpCode"]
+      },
       "ReviewRequest": {
         "type": "object",
         "properties": {
           "serviceProviderId": { "type": "integer", "example": 1 },
-          "consumerId": { "type": "integer", "example": 2 },
           "rating": { "type": "integer", "minimum": 1, "maximum": 5, "example": 5 },
           "comment": { "type": "string", "example": "Great service!" }
         },
-        "required": ["serviceProviderId", "consumerId", "rating"]
+        "required": ["serviceProviderId", "rating"]
       },
       "ServiceProvider": {
         "type": "object",
@@ -982,30 +1279,20 @@
              "description": "Consumer's city",
              "example": "Karachi"
            },
+           "contactNo": {
+             "type": "string",
+             "description": "E.164 format (+92...)",
+             "example": "+923001234567"
+           },
            "pin": { 
              "type": "string", 
-             "description": "6-digit PIN code",
-             "pattern": "^[0-9]{6}$",
-             "minLength": 6,
-             "maxLength": 6,
-             "example": "123456"
-           }
+             "description": "4-digit PIN code",
+             "pattern": "^[0-9]{4}$",
+             "example": "1234"
+           },
+           "fcmToken": { "type": "string" }
          },
-         "required": ["name", "city", "pin"]
-       },
-       "ConsumerSignIn": {
-         "type": "object",
-         "properties": {
-           "pin": { 
-             "type": "string", 
-             "description": "6-digit PIN code",
-             "pattern": "^[0-9]{6}$",
-             "minLength": 6,
-             "maxLength": 6,
-             "example": "123456"
-           }
-         },
-         "required": ["pin"]
+         "required": ["name", "city", "contactNo", "pin"]
        },
       "ConsumerResponse": {
         "type": "object",
@@ -1025,11 +1312,10 @@
             "description": "Consumer's city",
             "example": "Karachi"
           },
-                  "pin": {
-          "type": "string",
-          "description": "6-digit PIN code",
-          "example": "123456"
-        },
+          "contactNo": {
+            "type": "string",
+            "example": "+923001234567"
+          },
           "createdAt": { 
             "type": "string",
             "format": "date-time",
@@ -1138,13 +1424,13 @@
       },
       "OtpPurpose": {
         "type": "string",
-        "enum": ["SP_SIGNIN", "CONSUMER_SIGNIN", "GENERIC"],
-        "description": "Purpose for the OTP request"
+        "enum": ["GENERIC", "SIGN_IN", "PIN_RESET", "SP_SIGNIN", "CONSUMER_SIGNIN"],
+        "description": "Omit for registration (GENERIC). SIGN_IN for sign-in. Legacy SP_SIGNIN/CONSUMER_SIGNIN accepted."
       },
       "OtpRequest": {
         "type": "object",
         "properties": {
-          "contactNo": { "type": "string", "description": "Contact number", "example": "922003753912" },
+          "contactNo": { "type": "string", "description": "E.164 format (+92...)", "example": "+923001234567" },
           "purpose": { "$ref": "#/components/schemas/OtpPurpose" },
           "length": { "type": "integer", "minimum": 4, "maximum": 8, "example": 6 },
           "ttlSeconds": { "type": "integer", "minimum": 60, "maximum": 900, "example": 300 }
@@ -1154,7 +1440,7 @@
       "OtpVerify": {
         "type": "object",
         "properties": {
-          "contactNo": { "type": "string", "description": "Contact number", "example": "922003753912" },
+          "contactNo": { "type": "string", "description": "E.164 format", "example": "+923001234567" },
           "purpose": { "$ref": "#/components/schemas/OtpPurpose" },
           "code": { "type": "string", "description": "Numeric OTP code", "example": "123456" }
         },
@@ -1169,7 +1455,7 @@
             "type": "object",
             "properties": {
               "id": { "type": "integer", "example": 123 },
-              "contactNo": { "type": "string", "example": "922003753912" },
+              "contactNo": { "type": "string", "example": "+923001234567" },
               "purpose": { "$ref": "#/components/schemas/OtpPurpose" },
               "expiresAt": { "type": "string", "format": "date-time" },
               "code": { "type": "string", "nullable": true, "description": "Returned only in non-production environments" }

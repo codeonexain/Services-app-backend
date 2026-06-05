@@ -4,6 +4,12 @@ import crypto from 'crypto';
 import bcrypt from 'bcrypt';
 import { prismaService } from '../services/prisma.service';
 import { OtpPurpose } from '@prisma/client';
+import {
+  contactNoWhereClause,
+  toCanonicalContactNo,
+  validateContactNo,
+} from '../utils/contactNo';
+import { otpRequestLimiter, otpVerifyLimiter } from '../middleware/rateLimiters';
 
 const router = Router();
 const prisma = prismaService.getPrismaClient();
@@ -26,22 +32,6 @@ function generateNumericOtp(length: number): string {
 async function hashCode(code: string): Promise<string> {
   const saltRounds = 10;
   return bcrypt.hash(code, saltRounds);
-}
-
-function normalizeContactNo(raw: string): string {
-  return String(raw).replace(/\D/g, '');
-}
-
-function contactNoWhereClause(contactNo: string) {
-  const normalized = normalizeContactNo(String(contactNo));
-  const lastSeven = normalized.slice(-7);
-  return {
-    OR: [
-      { contactNo: String(contactNo) },
-      { contactNo: { contains: normalized } },
-      { contactNo: { contains: lastSeven } },
-    ],
-  };
 }
 
 async function accountExistsForContact(contactNo: string): Promise<boolean> {
@@ -80,7 +70,7 @@ function resolveOtpPurpose(raw: string | undefined, allowPinReset: boolean): Res
   return { error: 'Invalid purpose. Omit purpose for registration, use SIGN_IN for sign-in, or PIN_RESET after pin-reset-request.' };
 }
 
-router.post('/otp/request', async (req: Request, res: Response) => {
+router.post('/otp/request', otpRequestLimiter, async (req: Request, res: Response) => {
   try {
     const { contactNo, purpose: rawPurpose, length = 6, ttlSeconds = 300 } = req.body as {
       contactNo?: string;
@@ -92,10 +82,11 @@ router.post('/otp/request', async (req: Request, res: Response) => {
     if (!contactNo) {
       return res.status(400).json({ success: false, message: 'contactNo is required' });
     }
-    const phoneRegex = /^\+?[0-9]{6,15}$/;
-    if (!phoneRegex.test(String(contactNo))) {
-      return res.status(400).json({ success: false, message: 'contactNo must be 6-15 digits with optional + prefix' });
+    const phoneCheck = validateContactNo(String(contactNo));
+    if (!phoneCheck.ok) {
+      return res.status(400).json({ success: false, message: phoneCheck.message });
     }
+    const canonicalContactNo = phoneCheck.canonical;
 
     const resolved = resolveOtpPurpose(rawPurpose, false);
     if ('error' in resolved) {
@@ -105,7 +96,7 @@ router.post('/otp/request', async (req: Request, res: Response) => {
 
     const safeLength = Math.min(Math.max(Number(length) || 6, 4), 8);
     const safeTtl = Math.min(Math.max(Number(ttlSeconds) || 300, 60), 900);
-    const exists = await accountExistsForContact(String(contactNo));
+    const exists = await accountExistsForContact(canonicalContactNo);
 
     if (purpose === OtpPurpose.SIGN_IN) {
       if (!exists) {
@@ -125,7 +116,7 @@ router.post('/otp/request', async (req: Request, res: Response) => {
 
     await prisma.otpCode.deleteMany({
       where: {
-        contactNo: String(contactNo),
+        ...contactNoWhereClause(canonicalContactNo),
         purpose,
         consumedAt: null,
       },
@@ -137,10 +128,9 @@ router.post('/otp/request', async (req: Request, res: Response) => {
 
     const saved = await prisma.otpCode.create({
       data: {
-        contactNo: String(contactNo),
+        contactNo: canonicalContactNo,
         purpose,
         codeHash,
-        code,
         expiresAt,
       },
     });
@@ -153,7 +143,7 @@ router.post('/otp/request', async (req: Request, res: Response) => {
       const url = `https://api.textbee.dev/api/v1/gateway/devices/${DEVICE_ID}/send-sms`;
       await axios.post(
         url,
-        { recipients: [String(contactNo)], message: `Your OTP code is: ${code}` },
+        { recipients: [canonicalContactNo], message: `Your OTP code is: ${code}` },
         { headers: { 'x-api-key': API_KEY } },
       );
       smsSent = true;
@@ -161,7 +151,7 @@ router.post('/otp/request', async (req: Request, res: Response) => {
       smsError = err instanceof Error ? err.message : 'Unknown error';
     }
 
-    const isDev = process.env.NODE_ENV !== 'production';
+    const isDev = process.env.NODE_ENV === 'development';
     return res.status(201).json({
       success: true,
       message: 'OTP generated',
@@ -181,7 +171,7 @@ router.post('/otp/request', async (req: Request, res: Response) => {
   }
 });
 
-router.post('/otp/verify', async (req: Request, res: Response) => {
+router.post('/otp/verify', otpVerifyLimiter, async (req: Request, res: Response) => {
   try {
     const { contactNo, purpose: rawPurpose, code } = req.body as {
       contactNo?: string;
@@ -192,6 +182,12 @@ router.post('/otp/verify', async (req: Request, res: Response) => {
     if (!contactNo || !code) {
       return res.status(400).json({ success: false, message: 'contactNo and code are required' });
     }
+
+    const phoneCheck = validateContactNo(String(contactNo));
+    if (!phoneCheck.ok) {
+      return res.status(400).json({ success: false, message: phoneCheck.message });
+    }
+    const canonicalContactNo = phoneCheck.canonical;
 
     const resolved = resolveOtpPurpose(rawPurpose, true);
     if ('error' in resolved) {
@@ -206,7 +202,7 @@ router.post('/otp/verify', async (req: Request, res: Response) => {
 
     const record = await prisma.otpCode.findFirst({
       where: {
-        contactNo: String(contactNo),
+        ...contactNoWhereClause(canonicalContactNo),
         purpose: purposeFilter,
         consumedAt: null,
       },
@@ -219,6 +215,13 @@ router.post('/otp/verify', async (req: Request, res: Response) => {
 
     if (record.expiresAt.getTime() < Date.now()) {
       return res.status(400).json({ success: false, message: 'OTP expired' });
+    }
+
+    if (record.attempts >= 5) {
+      return res.status(429).json({
+        success: false,
+        message: 'Too many failed attempts. Request a new OTP.',
+      });
     }
 
     const isMatch = await bcrypt.compare(String(code), record.codeHash);
@@ -244,7 +247,7 @@ router.post('/otp/verify', async (req: Request, res: Response) => {
   }
 });
 
-router.post('/otp/pin-reset-request', async (req: Request, res: Response) => {
+router.post('/otp/pin-reset-request', otpRequestLimiter, async (req: Request, res: Response) => {
   try {
     const { contactNo, length = 6, ttlSeconds = 300 } = req.body as {
       contactNo?: string;
@@ -255,15 +258,16 @@ router.post('/otp/pin-reset-request', async (req: Request, res: Response) => {
     if (!contactNo) {
       return res.status(400).json({ success: false, message: 'contactNo is required' });
     }
-    const phoneRegex = /^\+?[0-9]{6,15}$/;
-    if (!phoneRegex.test(String(contactNo))) {
-      return res.status(400).json({ success: false, message: 'contactNo must be 6-15 digits with optional + prefix' });
+    const phoneCheck = validateContactNo(String(contactNo));
+    if (!phoneCheck.ok) {
+      return res.status(400).json({ success: false, message: phoneCheck.message });
     }
+    const canonicalContactNo = phoneCheck.canonical;
 
     const safeLength = Math.min(Math.max(Number(length) || 6, 4), 8);
     const safeTtl = Math.min(Math.max(Number(ttlSeconds) || 300, 60), 900);
 
-    if (!(await accountExistsForContact(String(contactNo)))) {
+    if (!(await accountExistsForContact(canonicalContactNo))) {
       return res.status(404).json({
         success: false,
         message: 'No account found with this contact number',
@@ -272,7 +276,7 @@ router.post('/otp/pin-reset-request', async (req: Request, res: Response) => {
 
     await prisma.otpCode.deleteMany({
       where: {
-        contactNo: String(contactNo),
+        ...contactNoWhereClause(canonicalContactNo),
         purpose: OtpPurpose.PIN_RESET,
         consumedAt: null,
       },
@@ -284,10 +288,9 @@ router.post('/otp/pin-reset-request', async (req: Request, res: Response) => {
 
     const saved = await prisma.otpCode.create({
       data: {
-        contactNo: String(contactNo),
+        contactNo: canonicalContactNo,
         purpose: OtpPurpose.PIN_RESET,
         codeHash,
-        code,
         expiresAt,
       },
     });
@@ -300,7 +303,7 @@ router.post('/otp/pin-reset-request', async (req: Request, res: Response) => {
       const url = `https://api.textbee.dev/api/v1/gateway/devices/${DEVICE_ID}/send-sms`;
       await axios.post(
         url,
-        { recipients: [String(contactNo)], message: `Your PIN reset OTP code is: ${code}` },
+        { recipients: [canonicalContactNo], message: `Your PIN reset OTP code is: ${code}` },
         { headers: { 'x-api-key': API_KEY } },
       );
       smsSent = true;
@@ -308,7 +311,7 @@ router.post('/otp/pin-reset-request', async (req: Request, res: Response) => {
       smsError = err instanceof Error ? err.message : 'Unknown error';
     }
 
-    const isDev = process.env.NODE_ENV !== 'production';
+    const isDev = process.env.NODE_ENV === 'development';
     return res.status(201).json({
       success: true,
       message: 'PIN reset OTP generated',

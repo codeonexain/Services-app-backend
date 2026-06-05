@@ -10,26 +10,58 @@ import fs from 'fs';
 // We'll require tesseract.js lazily inside the OCR function to avoid CJS/ESM interop issues.
 // SMS helper service (TextBee wrapper)
 import { SmsService } from '../sms/sms.module';
+import { assertRegistrationOtpVerified } from '../services/registrationOtp.service';
+import { sanitizeServiceProvider } from '../utils/sanitizeResponse';
+import { isProductionEnv } from '../utils/env';
+import { signAccessToken } from '../utils/jwt';
+import { requireAuth, requireSelfParam, requireUserType } from '../middleware/auth';
+import {
+  buildLockoutResponse,
+  isAccountLocked,
+  nextFailedLoginState,
+  successfulLoginReset,
+} from '../utils/accountLockout';
+import { contactNoWhereClause, validateContactNo } from '../utils/contactNo';
+import { signInLimiter } from '../middleware/rateLimiters';
 
 const router = Router();
 
 // Setup multer storage for CNIC uploads
 const uploadDir = path.join(__dirname, '..', '..', 'public', 'uploads', 'cnic');
 fs.mkdirSync(uploadDir, { recursive: true });
+const ALLOWED_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const ALLOWED_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
+const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+
 const storage = multer.diskStorage({
   destination: function (req, file, cb) {
     cb(null, uploadDir);
   },
   filename: function (req, file, cb) {
-    const ext = path.extname(file.originalname);
+    const ext = path.extname(file.originalname).toLowerCase();
+    const safeExt = ALLOWED_EXTENSIONS.has(ext) ? ext : '.jpg';
     const base = `${Date.now()}-${Math.random().toString(36).substr(2, 6)}`;
-    cb(null, `${base}${ext}`);
-  }
+    cb(null, `${base}${safeExt}`);
+  },
 });
-const upload = multer({ storage });
+
+const upload = multer({
+  storage,
+  limits: { fileSize: MAX_UPLOAD_BYTES, files: 3 },
+  fileFilter: (_req, file, cb) => {
+    const ext = path.extname(file.originalname).toLowerCase();
+    if (!ALLOWED_EXTENSIONS.has(ext) || !ALLOWED_IMAGE_TYPES.has(file.mimetype)) {
+      return cb(new Error('Invalid file type. Only JPEG, PNG, and WebP images are allowed.'));
+    }
+    cb(null, true);
+  },
+});
 
 // Debug endpoint: accept a single image and return raw OCR text (local use only)
 router.post('/debug/ocr', upload.single('image'), async (req: Request, res: Response) => {
+  if (isProductionEnv() || process.env.ENABLE_DEBUG_ROUTES !== 'true') {
+    return res.status(404).json({ success: false, message: 'Not found' });
+  }
   try {
     const file = req.file as Express.Multer.File | undefined;
     if (!file) {
@@ -98,10 +130,10 @@ async function getServiceProviderWithConversations(serviceProvider: any) {
 
   const conversationIds = conversations.map(conv => conv.id);
 
-  return {
+  return sanitizeServiceProvider({
     ...serviceProvider,
-    conversationId: conversationIds
-  };
+    conversationId: conversationIds,
+  });
 }
 
 interface ServiceProviderRequestBody {
@@ -156,15 +188,15 @@ router.get('/sp-list', async (req: Request, res: Response) => {
         });
         const avgRating = reviews.length > 0 ? (reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length) : null;
 
-        // Return skillset as array
-        return {
+        // Return skillset as array (pin omitted from public responses)
+        return sanitizeServiceProvider({
           ...sp,
           skillset: sp.skillset ? sp.skillset.split(',').map((s: string) => s.trim()).filter((s: string) => s) : [],
           conversationId: conversationIds,
           reviews,
           reviewCount: reviews.length,
-          averageRating: avgRating
-        };
+          averageRating: avgRating,
+        } as Record<string, unknown>);
       })
     );
 
@@ -208,10 +240,10 @@ router.get('/sp-get/:id', async (req: Request, res: Response) => {
 
     // Get service provider with conversation IDs
     let serviceProviderWithConversations = await getServiceProviderWithConversations(serviceProvider);
-    // Convert skillset to array
+    const skillsetRaw = serviceProviderWithConversations.skillset as string | undefined;
     serviceProviderWithConversations = {
       ...serviceProviderWithConversations,
-      skillset: serviceProviderWithConversations.skillset ? serviceProviderWithConversations.skillset.split(',').map((s: string) => s.trim()).filter((s: string) => s) : []
+      skillset: skillsetRaw ? skillsetRaw.split(',').map((s: string) => s.trim()).filter((s: string) => s) : [],
     };
     res.json({
       success: true,
@@ -253,6 +285,23 @@ router.post('/sp-create', upload.fields([{ name: 'cnicFront' }, { name: 'cnicBac
     });
   }
 
+  const phoneCheck = validateContactNo(String(contactNo));
+  if (!phoneCheck.ok) {
+    return res.status(400).json({
+      success: false,
+      message: phoneCheck.message,
+    });
+  }
+  const canonicalContactNo = phoneCheck.canonical;
+
+  const otpCheck = await assertRegistrationOtpVerified(canonicalContactNo);
+  if (!otpCheck.ok) {
+    return res.status(403).json({
+      success: false,
+      message: otpCheck.message,
+    });
+  }
+
   // Helper: send SMS to user using existing SmsService
   const smsService = new SmsService();
   const notifyReupload = async (phone: string, reason: string) => {
@@ -284,10 +333,11 @@ router.post('/sp-create', upload.fields([{ name: 'cnicFront' }, { name: 'cnicBac
     let text = '';
     try {
       // tesseract.js v5: use top-level recognize(image, lang) directly
-      console.log('Running OCR on:', imagePath);
+      if (!isProductionEnv()) {
+        console.log('Running OCR on uploaded image');
+      }
       const result = await tesseract.recognize(imagePath, 'eng');
       text = result?.data?.text || '';
-      console.log('Raw OCR text:\n', text);
     } catch (err) {
       console.error('OCR extraction error:', err);
       return null;
@@ -299,7 +349,6 @@ router.post('/sp-create', upload.fields([{ name: 'cnicFront' }, { name: 'cnicBac
        .replace(/[\u06F0-\u06F9]/g, (c) => String(c.charCodeAt(0) - 0x06F0));
 
     const cleanText = normalizeDigits(text);
-    console.log('Normalized OCR text:\n', cleanText);
 
     // Date patterns: DD.MM.YYYY | DD/MM/YYYY | DD-MM-YYYY | YYYY-MM-DD | YYYY/MM/DD
     // Also match 8-digit compact: DDMMYYYY preceded/followed by non-digit
@@ -331,13 +380,11 @@ router.post('/sp-create', upload.fields([{ name: 'cnicFront' }, { name: 'cnicBac
           dt = new Date(`${raw.slice(4)}-${raw.slice(2, 4)}-${raw.slice(0, 2)}`);
         }
         if (dt && !isNaN(dt.getTime()) && dt.getFullYear() > 1900 && dt.getFullYear() < 2100) {
-          console.log('Parsed DOB:', dt.toISOString());
           return dt;
         }
       }
     }
 
-    console.log('No DOB found in OCR text');
     return null;
   };
 
@@ -396,17 +443,8 @@ router.post('/sp-create', upload.fields([{ name: 'cnicFront' }, { name: 'cnicBac
       });
     }
 
-    // Validate contact number
-    if (!contactNo || contactNo.trim().length < 10) {
-      return res.status(400).json({
-        success: false,
-        message: 'Valid contact number is required (minimum 10 characters)'
-      });
-    }
-
-    // Check if service provider with this contact number already exists
     const existingProvider = await prismaService.getPrismaClient().serviceProvider.findFirst({
-      where: { contactNo: contactNo.trim() }
+      where: contactNoWhereClause(canonicalContactNo),
     });
 
     if (existingProvider) {
@@ -430,14 +468,14 @@ router.post('/sp-create', upload.fields([{ name: 'cnicFront' }, { name: 'cnicBac
       const result = await prisma.$transaction(async (tx) => {
         // Check if consumer already exists for this contactNo
         let consumer = await tx.consumer.findFirst({
-          where: { contactNo: contactNo.trim() }
+          where: contactNoWhereClause(canonicalContactNo),
         });
         if (!consumer) {
           consumer = await tx.consumer.create({
             data: {
               name: name.trim(),
               city: city.trim(),
-              contactNo: contactNo.trim(),
+              contactNo: canonicalContactNo,
               pin: hashedPin ? hashedPin : ''
             }
           });
@@ -448,7 +486,7 @@ router.post('/sp-create', upload.fields([{ name: 'cnicFront' }, { name: 'cnicBac
             name,
             city,
             skillset,
-            contactNo: contactNo.trim(),
+            contactNo: canonicalContactNo,
             pin: hashedPin || '',
             description: description || null,
             experience: experience || null,
@@ -492,7 +530,7 @@ router.post('/sp-create', upload.fields([{ name: 'cnicFront' }, { name: 'cnicBac
 });
 
 
-router.put('/sp-update/:id', validateServiceProvider, async (req: TypedRequest, res: Response) => {
+router.put('/sp-update/:id', requireAuth, requireUserType('service_provider'), requireSelfParam('id'), validateServiceProvider, async (req: TypedRequest, res: Response) => {
   try {
     const { id } = req.params;
     const { name, city, skillset, contactNo, pin, description, experience } = req.body;
@@ -572,7 +610,7 @@ router.put('/sp-update/:id', validateServiceProvider, async (req: TypedRequest, 
 
     res.json({
       success: true,
-      data: updatedProvider,
+      data: sanitizeServiceProvider(updatedProvider as Record<string, unknown>),
       message: 'Service provider updated successfully'
     });
   } catch (error) {
@@ -586,7 +624,7 @@ router.put('/sp-update/:id', validateServiceProvider, async (req: TypedRequest, 
 });
 
 
-router.delete('/sp-delete/:id', async (req: Request, res: Response) => {
+router.delete('/sp-delete/:id', requireAuth, requireUserType('service_provider'), requireSelfParam('id'), async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
 
@@ -740,7 +778,7 @@ router.get('/cities', async (req: Request, res: Response) => {
 });
 
 // Service Provider Sign-in
-router.post('/sp-signin', async (req: Request, res: Response) => {
+router.post('/sp-signin', signInLimiter, async (req: Request, res: Response) => {
   try {
     const { contactNo, pin, fcmToken } = req.body;
 
@@ -760,48 +798,62 @@ router.post('/sp-signin', async (req: Request, res: Response) => {
       });
     }
 
-    // Find service provider by contactNo
     const serviceProvider = await prismaService.getPrismaClient().serviceProvider.findFirst({
-      where: {
-        contactNo: String(contactNo)
-      }
+      where: contactNoWhereClause(String(contactNo)),
     });
 
     if (!serviceProvider) {
       return res.status(401).json({
         error: 'Invalid credentials',
-        message: 'No service provider found with this contact number'
+        message: 'Invalid contact number or PIN',
       });
     }
 
-    // Compare PIN (hashed)
-    const bcrypt = require('bcrypt');
+    if (isAccountLocked(serviceProvider.lockedUntil)) {
+      const lockout = buildLockoutResponse(serviceProvider.lockedUntil!);
+      return res.status(lockout.status).json(lockout.body);
+    }
+
     const pinMatch = await bcrypt.compare(pinString, serviceProvider.pin || '');
     if (!pinMatch) {
+      const lockState = nextFailedLoginState(serviceProvider.failedLoginAttempts);
+      await prismaService.getPrismaClient().serviceProvider.update({
+        where: { id: serviceProvider.id },
+        data: lockState,
+      });
+      if (lockState.lockedUntil) {
+        const lockout = buildLockoutResponse(lockState.lockedUntil);
+        return res.status(lockout.status).json(lockout.body);
+      }
       return res.status(401).json({
         error: 'Invalid credentials',
-        message: 'PIN is incorrect'
+        message: 'Invalid contact number or PIN',
       });
     }
 
-    // Update FCM token and lastLoginAt
     await prismaService.getPrismaClient().serviceProvider.update({
       where: { id: serviceProvider.id },
       data: {
         ...(fcmToken ? { fcmToken: String(fcmToken) } : {}),
         lastLoginAt: new Date(),
-      } as any,
+        ...successfulLoginReset(),
+      },
     });
 
-    const response = {
-      ...serviceProvider,
-      fcmToken: fcmToken || serviceProvider.fcmToken
-    };
+    const token = signAccessToken({
+      sub: serviceProvider.id,
+      type: 'service_provider',
+      contactNo: serviceProvider.contactNo,
+    });
 
     res.json({
       success: true,
       message: 'Service provider signed in successfully',
-      data: response
+      token,
+      data: sanitizeServiceProvider({
+        ...serviceProvider,
+        fcmToken: fcmToken || serviceProvider.fcmToken,
+      } as Record<string, unknown>),
     });
   } catch (error) {
     console.error('Error signing in service provider:', error);
@@ -816,7 +868,7 @@ router.post('/sp-signin', async (req: Request, res: Response) => {
 
 
 // Get conversations for a specific service provider
-router.get('/sp/:id/conversations', async (req: Request, res: Response) => {
+router.get('/sp/:id/conversations', requireAuth, requireUserType('service_provider'), requireSelfParam('id'), async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     if (!id) {

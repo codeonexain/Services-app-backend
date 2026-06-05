@@ -23,6 +23,8 @@ model ServiceProvider {
   updatedAt             DateTime                 @updatedAt
   fcmToken              String?
   lastLoginAt           DateTime?
+  failedLoginAttempts   Int                      @default(0)
+  lockedUntil           DateTime?
   cnicFrontPath         String?
   cnicBackPath          String?
   profilePicPath        String?
@@ -45,6 +47,8 @@ model Consumer {
   contactNo     String
   fcmToken      String?
   lastLoginAt   DateTime?
+  failedLoginAttempts Int            @default(0)
+  lockedUntil   DateTime?
   conversations Conversation[]
   reviews       Review[]
   serviceProvider ServiceProvider?
@@ -71,7 +75,6 @@ model OtpCode {
   contactNo  String
   purpose    OtpPurpose
   codeHash   String
-  code       String?    // Plain text OTP for internal reference only
   expiresAt  DateTime
   createdAt  DateTime   @default(now())
   consumedAt DateTime?

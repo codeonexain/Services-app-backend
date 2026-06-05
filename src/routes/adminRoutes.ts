@@ -1,18 +1,13 @@
-import { Router, Request, Response, NextFunction } from 'express';
+import { Router, Request, Response } from 'express';
 import { prismaService } from '../services/prisma.service';
+import { adminAuth } from '../middleware/adminAuth';
+import { sanitizeConsumer, sanitizeServiceProvider } from '../utils/sanitizeResponse';
+import { logAdminAction } from '../utils/adminAudit';
 import fs from 'fs';
 import path from 'path';
 
 const router = Router();
-const ADMIN_KEY = 'hoj7021kfdev';
-
-// Admin auth middleware
-function adminAuth(req: Request, res: Response, next: NextFunction) {
-  if (req.headers['x-admin-key'] !== ADMIN_KEY) {
-    return res.status(403).json({ error: 'Forbidden', message: 'Invalid admin key' });
-  }
-  next();
-}
+const uploadsCnicRoot = path.join(__dirname, '..', '..', 'public', 'uploads', 'cnic');
 
 router.use(adminAuth);
 
@@ -25,6 +20,7 @@ router.get('/stats', async (req: Request, res: Response) => {
       prismaService.getPrismaClient().serviceProvider.count({ where: { isActive: true } }),
     ]);
 
+    logAdminAction('admin.stats', req);
     res.json({
       success: true,
       data: {
@@ -54,6 +50,7 @@ router.get('/consumers', async (req: Request, res: Response) => {
       },
     });
 
+    logAdminAction('admin.list_consumers', req, { count: consumers.length });
     res.json({ success: true, data: consumers });
   } catch (error) {
     res.status(500).json({ error: 'Internal server error' });
@@ -82,6 +79,7 @@ router.get('/service-providers', async (req: Request, res: Response) => {
       },
     });
 
+    logAdminAction('admin.list_service_providers', req, { count: serviceProviders.length });
     res.json({ success: true, data: serviceProviders });
   } catch (error) {
     res.status(500).json({ error: 'Internal server error' });
@@ -97,7 +95,8 @@ router.get('/consumers/:id', async (req: Request, res: Response) => {
       where: { id: parseInt(id) }
     });
     if (!consumer) return res.status(404).json({ success: false, message: 'Consumer not found' });
-    res.json({ success: true, data: consumer });
+    logAdminAction('admin.view_consumer', req, { consumerId: consumer.id });
+    res.json({ success: true, data: sanitizeConsumer(consumer as Record<string, unknown>) });
   } catch (error) {
     res.status(500).json({ success: false, error: 'Internal server error' });
   }
@@ -112,7 +111,11 @@ router.get('/service-providers/:id', async (req: Request, res: Response) => {
       where: { id: parseInt(id) }
     });
     if (!sp) return res.status(404).json({ success: false, message: 'Service provider not found' });
-    res.json({ success: true, data: sp });
+    logAdminAction('admin.view_service_provider', req, {
+      serviceProviderId: sp.id,
+      hasCnic: Boolean(sp.cnicFrontPath || sp.cnicBackPath),
+    });
+    res.json({ success: true, data: sanitizeServiceProvider(sp as Record<string, unknown>) });
   } catch (error) {
     res.status(500).json({ success: false, error: 'Internal server error' });
   }
@@ -121,14 +124,41 @@ router.get('/service-providers/:id', async (req: Request, res: Response) => {
 // Diagnostic: list files in uploads (admin only)
 router.get('/uploads', async (req: Request, res: Response) => {
   try {
-    const dir = req.query.dir?.toString() || '';
-    const uploadsRoot = path.join(__dirname, '..', '..', 'public', 'uploads');
-    const target = dir ? path.join(uploadsRoot, dir) : uploadsRoot;
-    if (!fs.existsSync(target)) return res.status(404).json({ success: false, message: 'Directory not found', path: target });
-    const files = fs.readdirSync(target).map(f => ({ name: f }));
-    return res.json({ success: true, path: target, files });
+    const uploadsRoot = path.join(__dirname, '..', '..', 'public', 'uploads', 'cnic');
+    if (!fs.existsSync(uploadsRoot)) {
+      return res.status(404).json({ success: false, message: 'Directory not found' });
+    }
+    const files = fs.readdirSync(uploadsRoot).map(f => ({ name: f }));
+    logAdminAction('admin.list_uploads', req, { fileCount: files.length });
+    return res.json({ success: true, files });
   } catch (error) {
     console.error('Error listing uploads directory:', error);
+    return res.status(500).json({ success: false, error: 'Internal server error' });
+  }
+});
+
+// Serve uploaded CNIC / profile images (admin auth required — replaces public /api/uploads)
+router.get('/uploads/file/:filename', async (req: Request, res: Response) => {
+  try {
+    const filename = path.basename(req.params.filename ?? '');
+    if (!filename) {
+      return res.status(400).json({ success: false, message: 'Filename is required' });
+    }
+
+    const filePath = path.resolve(uploadsCnicRoot, filename);
+    const rootResolved = path.resolve(uploadsCnicRoot);
+    if (!filePath.startsWith(rootResolved)) {
+      return res.status(400).json({ success: false, message: 'Invalid file path' });
+    }
+
+    if (!fs.existsSync(filePath)) {
+      return res.status(404).json({ success: false, message: 'File not found' });
+    }
+
+    logAdminAction('admin.view_upload_file', req, { filename });
+    return res.sendFile(filePath);
+  } catch (error) {
+    console.error('Error serving admin upload file:', error);
     return res.status(500).json({ success: false, error: 'Internal server error' });
   }
 });
@@ -177,6 +207,7 @@ router.get('/conversations', async (req: Request, res: Response) => {
       };
     }));
 
+    logAdminAction('admin.list_conversations', req, { page, perPage, total });
     return res.json({ success: true, data: items, total, page, perPage });
   } catch (error) {
     console.error('Error fetching admin conversations:', error);

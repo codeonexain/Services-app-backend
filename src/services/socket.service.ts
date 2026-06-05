@@ -1,6 +1,8 @@
 import { Server as SocketIOServer } from 'socket.io';
 import { Server as HTTPServer } from 'http';
 import { prismaService } from './prisma.service';
+import { verifyAccessToken } from '../utils/jwt';
+import { getConversationIfParticipant } from '../utils/conversationAccess';
 
 export interface SocketUser {
   userId: number;
@@ -28,13 +30,19 @@ export class SocketService {
     this.io.on('connection', (socket) => {
       console.log(`User connected: ${socket.id}`);
 
-      // Handle user authentication
-      socket.on('authenticate', async (data: { userId: number; userType: 'service_provider' | 'consumer' }) => {
+      // Handle user authentication via JWT
+      socket.on('authenticate', async (data: { token: string }) => {
         try {
-          // Verify user exists
-          if (data.userType === 'service_provider') {
+          if (!data?.token) {
+            socket.emit('auth_error', { message: 'Token is required' });
+            return;
+          }
+
+          const payload = verifyAccessToken(data.token);
+
+          if (payload.type === 'service_provider') {
             const user = await prismaService.getPrismaClient().serviceProvider.findUnique({
-              where: { id: data.userId }
+              where: { id: payload.sub },
             });
             if (!user) {
               socket.emit('auth_error', { message: 'Service provider not found' });
@@ -42,7 +50,7 @@ export class SocketService {
             }
           } else {
             const user = await prismaService.getPrismaClient().consumer.findUnique({
-              where: { id: data.userId }
+              where: { id: payload.sub },
             });
             if (!user) {
               socket.emit('auth_error', { message: 'Consumer not found' });
@@ -50,31 +58,46 @@ export class SocketService {
             }
           }
 
-          // Store user connection
           this.connectedUsers.set(socket.id, {
-            userId: data.userId,
-            userType: data.userType,
-            socketId: socket.id
+            userId: payload.sub,
+            userType: payload.type,
+            socketId: socket.id,
           });
 
-          // Join user-specific room
-          socket.join(`${data.userType}_${data.userId}`);
-          
-          socket.emit('authenticated', { 
+          socket.join(`${payload.type}_${payload.sub}`);
+
+          socket.emit('authenticated', {
             success: true,
-            userId: data.userId,
-            userType: data.userType,
-            message: 'Successfully authenticated' 
+            userId: payload.sub,
+            userType: payload.type,
+            message: 'Successfully authenticated',
           });
-          console.log(`User authenticated: ${data.userType} ${data.userId}`);
+          console.log(`User authenticated: ${payload.type} ${payload.sub}`);
         } catch (error) {
           console.error('Authentication error:', error);
           socket.emit('auth_error', { message: 'Authentication failed' });
         }
       });
 
-      // Handle joining conversation
-      socket.on('join_conversation', (conversationId: number) => {
+      // Handle joining conversation (must be a participant)
+      socket.on('join_conversation', async (conversationId: number) => {
+        const user = this.connectedUsers.get(socket.id);
+        if (!user) {
+          socket.emit('auth_error', { message: 'Authenticate before joining a conversation' });
+          return;
+        }
+
+        const access = await getConversationIfParticipant(conversationId, {
+          sub: user.userId,
+          type: user.userType,
+          contactNo: '',
+        });
+
+        if (!access.ok) {
+          socket.emit('auth_error', { message: access.message });
+          return;
+        }
+
         socket.join(`conversation_${conversationId}`);
         console.log(`User joined conversation: ${conversationId}`);
       });
@@ -131,9 +154,14 @@ export class SocketService {
         }
       });
 
-      // Handle joining user room
-      socket.on('join_user_room', (data: { userId: number; userType: string }) => {
-        const roomName = `${data.userType}_${data.userId}`;
+      // Handle joining user room (own room only)
+      socket.on('join_user_room', () => {
+        const user = this.connectedUsers.get(socket.id);
+        if (!user) {
+          socket.emit('auth_error', { message: 'Authenticate before joining a room' });
+          return;
+        }
+        const roomName = `${user.userType}_${user.userId}`;
         socket.join(roomName);
         console.log(`User ${socket.id} joined user room: ${roomName}`);
       });

@@ -1,35 +1,57 @@
-import { PrismaClient, Review as PrismaReview } from "@prisma/client";
-
-const prisma = new PrismaClient();
+import { Review as PrismaReview } from '@prisma/client';
+import { prismaService } from './prisma.service';
 
 export class ReviewService {
+  private get prisma() {
+    return prismaService.getPrismaClient();
+  }
+
+  async consumerCanReview(
+    consumerId: number,
+    serviceProviderId: number,
+  ): Promise<boolean> {
+    const conversation = await this.prisma.conversation.findUnique({
+      where: {
+        serviceProviderId_consumerId: { serviceProviderId, consumerId },
+      },
+      select: { id: true },
+    });
+    if (!conversation) {
+      return false;
+    }
+    const messageCount = await this.prisma.message.count({
+      where: { conversationId: conversation.id },
+    });
+    return messageCount > 0;
+  }
+
   async createReview(data: {
     serviceProviderId: number;
     consumerId: number;
     rating: number;
     comment?: string;
   }): Promise<PrismaReview> {
-    return prisma.review.create({ data });
+    return this.prisma.review.create({ data });
   }
 
   async getProviderReviews(serviceProviderId: number): Promise<any[]> {
-    return prisma.review.findMany({
+    return this.prisma.review.findMany({
       where: { serviceProviderId },
       include: {
         consumer: {
           select: {
             id: true,
             name: true,
-            city: true
-          }
-        }
+            city: true,
+          },
+        },
       },
-      orderBy: { createdAt: "desc" },
+      orderBy: { createdAt: 'desc' },
     });
   }
 
   async getConsumerReviews(consumerId: number): Promise<any[]> {
-    return prisma.review.findMany({
+    return this.prisma.review.findMany({
       where: { consumerId },
       include: {
         serviceProvider: {
@@ -37,16 +59,16 @@ export class ReviewService {
             id: true,
             name: true,
             city: true,
-            skillset: true
-          }
-        }
+            skillset: true,
+          },
+        },
       },
-      orderBy: { createdAt: "desc" },
+      orderBy: { createdAt: 'desc' },
     });
   }
 
   async getProviderAverageRating(serviceProviderId: number): Promise<number | null> {
-    const result = await prisma.review.aggregate({
+    const result = await this.prisma.review.aggregate({
       where: { serviceProviderId },
       _avg: { rating: true },
     });
