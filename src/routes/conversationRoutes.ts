@@ -302,6 +302,15 @@ router.put('/conversation/:id/read', initializeServices, async (req: Request, re
       data: { isRead: true },
     });
 
+    if (result.count > 0) {
+      socketService.sendMessagesReadToConversation(
+        conversationId,
+        auth.sub,
+        auth.type,
+        result.count
+      );
+    }
+
     res.json({
       success: true,
       message: `Marked ${result.count} messages as read`,

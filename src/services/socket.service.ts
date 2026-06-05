@@ -189,6 +189,22 @@ export class SocketService {
     this.io.to(`${userType}_${userId}`).emit('notification', notification);
   }
 
+  // Broadcast read receipts to everyone in the conversation room
+  public sendMessagesReadToConversation(
+    conversationId: number,
+    readByUserId: number,
+    readByUserType: 'service_provider' | 'consumer',
+    count: number
+  ) {
+    this.io.to(`conversation_${conversationId}`).emit('messages_read', {
+      type: 'messages_read',
+      conversationId,
+      readByUserId,
+      readByUserType,
+      count,
+    });
+  }
+
   // Check if user is online
   public isUserOnline(userId: number, userType: 'service_provider' | 'consumer'): boolean {
     for (const user of this.connectedUsers.values()) {
