@@ -228,20 +228,28 @@ router.get('/sp-get/:id', async (req: Request, res: Response) => {
 });
 
 
-// Accept multipart form data with required fields cnicFront and cnicBack
-router.post('/sp-create', upload.fields([{ name: 'cnicFront' }, { name: 'cnicBack' }]), validateServiceProvider, async (req: TypedRequest, res: Response) => {
+// Accept multipart form data with required fields cnicFront, cnicBack, and profilePic
+router.post('/sp-create', upload.fields([{ name: 'cnicFront' }, { name: 'cnicBack' }, { name: 'profilePic' }]), validateServiceProvider, async (req: TypedRequest, res: Response) => {
   try {
   const { name, city, skillset, contactNo, pin, description, experience, fcmToken } = req.body;
   // Extract uploaded files if present
   const files: any = req.files || {};
   const cnicFrontFile = files['cnicFront'] && files['cnicFront'][0] ? files['cnicFront'][0] : null;
   const cnicBackFile = files['cnicBack'] && files['cnicBack'][0] ? files['cnicBack'][0] : null;
+  const profilePicFile = files['profilePic'] && files['profilePic'][0] ? files['profilePic'][0] : null;
 
-  // Enforce CNIC uploads as mandatory
+  // Enforce CNIC and profile pic uploads as mandatory
   if (!cnicFrontFile || !cnicBackFile) {
     return res.status(400).json({
       success: false,
       message: 'Both CNIC front and CNIC back images are required. Please upload clear images of your CNIC.'
+    });
+  }
+
+  if (!profilePicFile) {
+    return res.status(400).json({
+      success: false,
+      message: 'Profile picture is required. Please upload a clear photo of yourself.'
     });
   }
 
@@ -446,6 +454,7 @@ router.post('/sp-create', upload.fields([{ name: 'cnicFront' }, { name: 'cnicBac
             experience: experience || null,
       ...(cnicFrontFile ? { cnicFrontPath: `/uploads/cnic/${cnicFrontFile.filename}` } : {}),
       ...(cnicBackFile ? { cnicBackPath: `/uploads/cnic/${cnicBackFile.filename}` } : {}),
+      ...(profilePicFile ? { profilePicPath: `/uploads/cnic/${profilePicFile.filename}` } : {}),
             isActive: true,
             status: 1,
             consumerId: consumer.id,

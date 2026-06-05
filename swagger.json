@@ -94,23 +94,36 @@
     "/api/sp-create": {
       "post": {
         "summary": "Create a new service provider",
+        "description": "Accepts multipart/form-data. Upload CNIC front, CNIC back, and profile picture as files. All images are stored under public/uploads/cnic/. CNIC images are OCR-verified for date of birth (must be 18+).",
         "tags": ["Service Providers"],
         "requestBody": {
           "required": true,
           "content": {
-            "application/json": {
+            "multipart/form-data": {
               "schema": {
-                "$ref": "#/components/schemas/ServiceProvider"
+                "$ref": "#/components/schemas/ServiceProviderCreateMultipart"
               }
             }
           }
         },
         "responses": {
           "201": {
-            "description": "Service provider created successfully"
+            "description": "Service provider created successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": { "type": "boolean", "example": true },
+                    "message": { "type": "string", "example": "Service provider created successfully" },
+                    "data": { "$ref": "#/components/schemas/ServiceProviderResponse" }
+                  }
+                }
+              }
+            }
           },
           "400": {
-            "description": "Validation error"
+            "description": "Validation error, missing images, CNIC verification failed, or under 18"
           }
         }
       }
@@ -565,9 +578,11 @@
        }
      },
 
-    "/api/images/{filename}": {
+    "/api/uploads/cnic/{filename}": {
       "get": {
-        "summary": "Serve payment proof images",
+        "summary": "Serve uploaded CNIC or profile picture",
+        "description": "Returns the image file for paths stored in cnicFrontPath, cnicBackPath, or profilePicPath (e.g. /uploads/cnic/{filename}).",
+        "tags": ["Service Providers"],
         "parameters": [
           {
             "name": "filename",
@@ -576,15 +591,21 @@
             "schema": {
               "type": "string"
             },
-            "description": "Image filename"
+            "description": "Image filename from cnicFrontPath, cnicBackPath, or profilePicPath",
+            "example": "1738123458-ghi789.jpg"
           }
         ],
         "responses": {
           "200": {
-            "description": "Image served successfully"
+            "description": "Image file (JPEG, PNG, etc.)",
+            "content": {
+              "image/*": {
+                "schema": { "type": "string", "format": "binary" }
+              }
+            }
           },
-          "400": {
-            "description": "Filename required"
+          "404": {
+            "description": "File not found"
           }
         }
       }
@@ -897,10 +918,11 @@
       },
       "ServiceProvider": {
         "type": "object",
+        "description": "JSON body for sp-update (text fields only). Registration uses ServiceProviderCreateMultipart.",
         "properties": {
           "name": { "type": "string" },
           "city": { "type": "string" },
-          "skillset": { "type": "string" },
+          "skillset": { "type": "string", "description": "Comma-separated skills, max 3" },
           "contactNo": { "type": "string" },
           "description": { "type": "string" },
           "experience": { "type": "string" },
@@ -913,6 +935,29 @@
           }
         },
         "required": ["name", "city", "skillset", "contactNo", "pin"]
+      },
+      "ServiceProviderCreateMultipart": {
+        "type": "object",
+        "description": "Multipart form fields for POST /api/sp-create",
+        "properties": {
+          "name": { "type": "string", "example": "Ahmed Khan" },
+          "city": { "type": "string", "example": "Karachi" },
+          "skillset": { "type": "string", "example": "Plumbing", "description": "Comma-separated skills, max 3" },
+          "contactNo": { "type": "string", "example": "+923001234567" },
+          "pin": {
+            "type": "string",
+            "description": "4-digit PIN code",
+            "pattern": "^[0-9]{4}$",
+            "example": "5678"
+          },
+          "description": { "type": "string", "example": "Professional plumber with 5 years experience" },
+          "experience": { "type": "string", "example": "5 years" },
+          "fcmToken": { "type": "string", "description": "Firebase push notification token" },
+          "cnicFront": { "type": "string", "format": "binary", "description": "CNIC front image (required)" },
+          "cnicBack": { "type": "string", "format": "binary", "description": "CNIC back image (required)" },
+          "profilePic": { "type": "string", "format": "binary", "description": "Profile picture (required)" }
+        },
+        "required": ["name", "city", "skillset", "contactNo", "pin", "cnicFront", "cnicBack", "profilePic"]
       },
       "ServiceProviderFilter": {
         "type": "object",
@@ -1037,6 +1082,21 @@
             "description": "Service provider's experience",
             "example": "5 years"
           },
+          "cnicFrontPath": {
+            "type": "string",
+            "description": "Relative path to CNIC front image",
+            "example": "/uploads/cnic/1738123456-abc123.jpg"
+          },
+          "cnicBackPath": {
+            "type": "string",
+            "description": "Relative path to CNIC back image",
+            "example": "/uploads/cnic/1738123457-def456.jpg"
+          },
+          "profilePicPath": {
+            "type": "string",
+            "description": "Relative path to profile picture",
+            "example": "/uploads/cnic/1738123458-ghi789.jpg"
+          },
           "isActive": { 
             "type": "boolean",
             "description": "Whether the service provider is active",
@@ -1044,20 +1104,23 @@
           },
           "status": { 
             "type": "integer",
-            "description": "Subscription status (1=active, 0=expired)",
+            "description": "Provider status (1=active, 0=inactive)",
             "example": 1
           },
-          "subscriptionStartDate": { 
-            "type": "string",
-            "format": "date-time",
-            "description": "Subscription start date",
-            "example": "2024-01-01T00:00:00Z"
+          "conversationId": {
+            "type": "array",
+            "items": { "type": "integer" },
+            "description": "IDs of conversations this provider is part of",
+            "example": []
           },
-          "subscriptionEndDate": { 
+          "fcmToken": {
+            "type": "string",
+            "description": "Firebase push notification token"
+          },
+          "lastLoginAt": {
             "type": "string",
             "format": "date-time",
-            "description": "Subscription end date",
-            "example": "2024-02-01T00:00:00Z"
+            "description": "Last sign-in timestamp"
           },
           "createdAt": { 
             "type": "string",

@@ -263,7 +263,7 @@ All API responses follow this structure:
 ## API Endpoints Summary
 
 ### Service Providers
-- `POST /api/sp-create` - Create a new service provider
+- `POST /api/sp-create` - Create a new service provider (multipart: CNIC + profile pic)
 - `GET /api/sp-list` - Get all service providers
 - `GET /api/sp-get/{id}` - Get service provider by ID
 - `PUT /api/sp-update/{id}` - Update service provider
@@ -535,34 +535,47 @@ Response:
 ### 2. Create Service Provider
 POST `/api/sp-create`
 
-Create a new service provider.
+Create a new service provider. This endpoint accepts **multipart/form-data** (not JSON) because CNIC and profile images must be uploaded as files.
 
-Request Body:
-```json
-{
-  "name": "string (required)",
-  "city": "string (required)",
-  "skillset": "string (required)",
-  "contactNo": "string (required)",
-  "pin": "string (required)",
-  "description": "string (optional)",
-  "experience": "string (optional)",
-  "screenshot": "string (optional)"
-}
-```
+**Content-Type**: `multipart/form-data`
 
-Example Request:
-```json
-{
-  "name": "Ahmed Khan",
-  "city": "Karachi",
-  "skillset": "Plumbing",
-  "contactNo": "+92-300-1234567",
-  "pin": "567890",
-  "description": "Professional plumber with 5 years experience",
-  "experience": "5 years",
-  "screenshot": "http://localhost:3000/images/payment_proof.jpg"
-}
+Form Fields:
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `name` | string | Yes | Provider's full name |
+| `city` | string | Yes | City where provider operates |
+| `skillset` | string | Yes | Comma-separated skills (max 3) |
+| `contactNo` | string | Yes | Phone number (unique) |
+| `pin` | string | Yes | 4-digit PIN |
+| `description` | string | No | Detailed description |
+| `experience` | string | No | Years of experience |
+| `fcmToken` | string | No | Firebase push notification token |
+| `cnicFront` | file | Yes | CNIC front image |
+| `cnicBack` | file | Yes | CNIC back image |
+| `profilePic` | file | Yes | Profile picture |
+
+**Image storage**: All three files (`cnicFront`, `cnicBack`, `profilePic`) are saved to the same directory (`public/uploads/cnic/`). The API stores relative paths on the service provider record:
+
+- `cnicFrontPath` → `/uploads/cnic/{filename}`
+- `cnicBackPath` → `/uploads/cnic/{filename}`
+- `profilePicPath` → `/uploads/cnic/{filename}`
+
+**Serving images**: Prefix the stored path with your API base URL, e.g. `GET /api/uploads/cnic/{filename}`.
+
+Example Request (cURL):
+```bash
+curl -X POST http://localhost:3000/api/sp-create \
+  -F "name=Ahmed Khan" \
+  -F "city=Karachi" \
+  -F "skillset=Plumbing" \
+  -F "contactNo=+923001234567" \
+  -F "pin=5678" \
+  -F "description=Professional plumber with 5 years experience" \
+  -F "experience=5 years" \
+  -F "cnicFront=@/path/to/cnic-front.jpg" \
+  -F "cnicBack=@/path/to/cnic-back.jpg" \
+  -F "profilePic=@/path/to/profile.jpg"
 ```
 
 Response (201 Created):
@@ -575,11 +588,15 @@ Response (201 Created):
     "name": "Ahmed Khan",
     "city": "Karachi",
     "skillset": "Plumbing",
-    "contactNo": "+92-300-1234567",
-    "pin": "567890",
+    "contactNo": "+923001234567",
+    "pin": "$2b$10$...",
     "description": "Professional plumber with 5 years experience",
     "experience": "5 years",
-    "screenshot": "http://localhost:3000/images/payment_proof.jpg",
+    "cnicFrontPath": "/uploads/cnic/1738123456-abc123.jpg",
+    "cnicBackPath": "/uploads/cnic/1738123457-def456.jpg",
+    "profilePicPath": "/uploads/cnic/1738123458-ghi789.jpg",
+    "isActive": true,
+    "status": 1,
     "conversationId": [],
     "createdAt": "2024-01-15T10:30:00.000Z",
     "updatedAt": "2024-01-15T10:30:00.000Z"
@@ -587,12 +604,36 @@ Response (201 Created):
 }
 ```
 
-**New Field**: `conversationId` - Array of conversation IDs that this service provider is part of. Initially empty when created, populated as conversations are established.
+**Computed field**: `conversationId` — array of conversation IDs for this provider. Empty on create; populated as conversations are established.
+
+**CNIC verification**: The server runs OCR on the uploaded CNIC images to extract date of birth and verify the provider is at least 18 years old. If verification fails, the request returns `400` and an SMS may be sent asking the user to re-upload clearer images.
 
 Validation Rules:
-- `name`, `city`, `skillset`, `contactNo`, `pin` are required
-- `pin` must be exactly 6 digits (0-9)
-- `contactNo` must be unique among active providers
+- `name`, `city`, `skillset`, `contactNo`, `pin`, `cnicFront`, `cnicBack`, and `profilePic` are required
+- `pin` must be exactly 4 digits (0-9)
+- `skillset` may contain at most 3 comma-separated skills
+- `contactNo` must be unique among service providers
+- CNIC images must contain a readable date of birth; registrant must be 18+
+
+Error Responses (400):
+```json
+{
+  "success": false,
+  "message": "Both CNIC front and CNIC back images are required. Please upload clear images of your CNIC."
+}
+```
+```json
+{
+  "success": false,
+  "message": "Profile picture is required. Please upload a clear photo of yourself."
+}
+```
+```json
+{
+  "success": false,
+  "message": "You must be at least 18 years old to register."
+}
+```
 
 ---
 
@@ -615,6 +656,9 @@ Response:
       "email": "ahmed@example.com",
       "description": "Professional plumber with 5 years experience",
       "experience": "5 years",
+      "cnicFrontPath": "/uploads/cnic/1738123456-abc123.jpg",
+      "cnicBackPath": "/uploads/cnic/1738123457-def456.jpg",
+      "profilePicPath": "/uploads/cnic/1738123458-ghi789.jpg",
       "isActive": true,
       "conversationId": [6, 8, 12],
       "createdAt": "2024-01-15T10:30:00.000Z",
@@ -626,7 +670,7 @@ Response:
 }
 ```
 
-**New Field**: `conversationId` - Array of conversation IDs that each service provider is part of. Shows all active conversations for each provider.
+**Fields**: `conversationId` — array of conversation IDs for each provider. `cnicFrontPath`, `cnicBackPath`, and `profilePicPath` — relative image paths; serve via `GET /api/uploads/cnic/{filename}`.
 
 Notes:
 - Only returns active providers (`isActive: true`)
@@ -657,6 +701,9 @@ Response:
     "contactNo": "+92-300-1234567",
     "description": "Professional plumber with 5 years experience",
     "experience": "5 years",
+    "cnicFrontPath": "/uploads/cnic/1738123456-abc123.jpg",
+    "cnicBackPath": "/uploads/cnic/1738123457-def456.jpg",
+    "profilePicPath": "/uploads/cnic/1738123458-ghi789.jpg",
     "isActive": true,
     "conversationId": [6, 8, 12],
     "createdAt": "2024-01-15T10:30:00.000Z",
@@ -665,7 +712,7 @@ Response:
 }
 ```
 
-**New Field**: `conversationId` - Array of conversation IDs that this service provider is part of. Shows all active conversations for this provider.
+**Fields**: `conversationId` — array of conversation IDs for this provider. `cnicFrontPath`, `cnicBackPath`, and `profilePicPath` — relative image paths; serve via `GET /api/uploads/cnic/{filename}`.
 
 Error Response (404):
 ```json
@@ -685,7 +732,7 @@ Update an existing service provider.
 Path Parameters:
 - `id` - Service provider ID (number)
 
-Request Body: Same as create endpoint
+Request Body: JSON with the same text fields as create (`name`, `city`, `skillset`, `contactNo`, `pin`, `description`, `experience`). File uploads (CNIC, profile picture) are **not** supported on update — use `POST /api/sp-create` for initial registration only.
 
 Example: `PUT /api/sp-update/1`
 
@@ -1315,32 +1362,24 @@ Response (200 OK):
 
 ---
 
-### 18. Serve Payment Proof Images
-GET `/api/images/{filename}`
+### 18. Serve Uploaded Images (CNIC & Profile Pictures)
+GET `/api/uploads/cnic/{filename}`
 
-Serve payment proof images for subscription renewals.
+Serve images uploaded during service provider registration (CNIC front, CNIC back, and profile picture).
 
-**Purpose**: Display payment proof images when viewing subscription details.
+**Purpose**: Display provider profile pictures in listings and CNIC images in admin review flows.
 
 Path Parameters:
-- `filename` - Image filename (e.g., payment_proof_123.jpg)
+- `filename` - Image filename returned in `cnicFrontPath`, `cnicBackPath`, or `profilePicPath` (e.g. `1738123458-ghi789.jpg`)
 
-Example: `GET /api/images/payment_proof_123.jpg`
+Example: `GET /api/uploads/cnic/1738123458-ghi789.jpg`
 
-Response:
-```json
-{
-  "success": true,
-  "message": "Image payment_proof_123.jpg requested",
-  "note": "This endpoint will serve actual image files in production"
-}
-```
+Response: Binary image file (JPEG, PNG, etc.)
 
 **Notes**:
-- Currently returns placeholder response
-- In production, will serve actual image files
-- Images should be stored in a secure location
-- Consider implementing authentication for sensitive images
+- Files are stored on disk at `public/uploads/cnic/`
+- Paths on the service provider record are relative, e.g. `/uploads/cnic/{filename}` — prepend `/api` when building the full URL
+- CNIC images contain sensitive PII; consider adding authentication before exposing these in production
 
 ---
 
@@ -1676,12 +1715,19 @@ interface ServiceProvider {
   id: number;                    // Auto-generated unique ID
   name: string;                  // Provider's full name
   city: string;                  // City where provider operates
-  skillset: string;              // Skills/expertise area
+  skillset: string;              // Skills/expertise area (comma-separated, max 3)
   contactNo: string;             // Phone number
-  pin: string;                   // 6-digit PIN code
-  description?: string;           // Detailed description (optional)
+  pin: string;                   // Hashed 4-digit PIN
+  description?: string;          // Detailed description (optional)
   experience?: string;           // Years of experience (optional)
-  screenshot?: string;           // Payment proof image URL (optional)
+  cnicFrontPath?: string;        // CNIC front image path, e.g. /uploads/cnic/{filename}
+  cnicBackPath?: string;         // CNIC back image path, e.g. /uploads/cnic/{filename}
+  profilePicPath?: string;       // Profile picture path, e.g. /uploads/cnic/{filename}
+  isActive: boolean;             // Whether provider is active
+  status: number;                // 1 = active, 0 = inactive
+  fcmToken?: string;             // Firebase push token (optional)
+  lastLoginAt?: Date;            // Last sign-in timestamp (optional)
+  consumerId?: number;           // Linked consumer account ID (optional)
   conversationId: number[];      // Array of conversation IDs (computed field)
   createdAt: Date;               // Creation timestamp
   updatedAt: Date;               // Last update timestamp
@@ -1689,8 +1735,8 @@ interface ServiceProvider {
 ```
 
 **Fields**:
-- `pin`: 6-digit PIN code for authentication
-- `screenshot`: Optional payment proof image URL
+- `pin`: 4-digit PIN (stored hashed with bcrypt)
+- `cnicFrontPath`, `cnicBackPath`, `profilePicPath`: Relative paths to images uploaded at registration; all stored under `public/uploads/cnic/`. Access via `GET /api/uploads/cnic/{filename}`.
 - `conversationId`: Array of conversation IDs that this service provider is part of (computed dynamically)
 
 ### Consumer Entity

@@ -78,6 +78,7 @@ router.get('/service-providers', async (req: Request, res: Response) => {
         lastLoginAt: true,
         cnicFrontPath: true,
         cnicBackPath: true,
+        profilePicPath: true,
       },
     });
 

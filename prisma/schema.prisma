@@ -25,6 +25,7 @@ model ServiceProvider {
   lastLoginAt           DateTime?
   cnicFrontPath         String?
   cnicBackPath          String?
+  profilePicPath        String?
   consumerId            Int?                     @unique          // Link to Consumer if user has both accounts
   consumer              Consumer?                @relation(fields: [consumerId], references: [id])
   conversations         Conversation[]
