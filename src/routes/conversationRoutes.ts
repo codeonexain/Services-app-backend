@@ -323,4 +323,32 @@ router.put('/conversation/:id/read', initializeServices, async (req: Request, re
   }
 });
 
+router.get('/presence/:userType/:userId', initializeServices, async (req: Request, res: Response) => {
+  try {
+    const userType = req.params.userType;
+    const userId = parseInt(req.params.userId ?? '', 10);
+
+    if (userType !== 'consumer' && userType !== 'service_provider') {
+      return res.status(400).json({ error: 'userType must be consumer or service_provider' });
+    }
+    if (isNaN(userId)) {
+      return res.status(400).json({ error: 'userId must be a valid number' });
+    }
+
+    const isOnline = socketService.isUserOnline(userId, userType);
+    const lastSeenAt = await socketService.getLastSeenAt(userId, userType);
+
+    return res.json({
+      success: true,
+      userId,
+      userType,
+      isOnline,
+      lastSeenAt,
+    });
+  } catch (error: any) {
+    console.error('Error fetching user presence:', error);
+    return res.status(500).json({ error: error.message || 'Failed to fetch user presence' });
+  }
+});
+
 export { router as conversationRoutes };

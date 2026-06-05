@@ -73,6 +73,13 @@ export class SocketService {
             message: 'Successfully authenticated',
           });
           console.log(`User authenticated: ${payload.type} ${payload.sub}`);
+
+          void this.broadcastPresenceToPartners(
+            payload.sub,
+            payload.type,
+            'online',
+            null
+          );
         } catch (error) {
           console.error('Authentication error:', error);
           socket.emit('auth_error', { message: 'Authentication failed' });
@@ -168,8 +175,20 @@ export class SocketService {
 
       // Handle disconnect
       socket.on('disconnect', () => {
+        const user = this.connectedUsers.get(socket.id);
         this.connectedUsers.delete(socket.id);
         console.log(`User disconnected: ${socket.id}`);
+
+        if (user && !this.isUserOnline(user.userId, user.userType)) {
+          const lastSeenAt = new Date();
+          void this.persistLastSeenAt(user.userId, user.userType, lastSeenAt);
+          void this.broadcastPresenceToPartners(
+            user.userId,
+            user.userType,
+            'offline',
+            lastSeenAt
+          );
+        }
       });
     });
   }
@@ -221,6 +240,106 @@ export class SocketService {
       }
     }
     return false;
+  }
+
+  public async getLastSeenAt(
+    userId: number,
+    userType: 'service_provider' | 'consumer'
+  ): Promise<Date | null> {
+    const prisma = prismaService.getPrismaClient();
+    if (userType === 'service_provider') {
+      const user = await prisma.serviceProvider.findUnique({
+        where: { id: userId },
+        select: { lastSeenAt: true },
+      });
+      return user?.lastSeenAt ?? null;
+    }
+    const user = await prisma.consumer.findUnique({
+      where: { id: userId },
+      select: { lastSeenAt: true },
+    });
+    return user?.lastSeenAt ?? null;
+  }
+
+  private async persistLastSeenAt(
+    userId: number,
+    userType: 'service_provider' | 'consumer',
+    lastSeenAt: Date
+  ) {
+    const prisma = prismaService.getPrismaClient();
+    if (userType === 'service_provider') {
+      await prisma.serviceProvider.update({
+        where: { id: userId },
+        data: { lastSeenAt },
+      });
+      return;
+    }
+    await prisma.consumer.update({
+      where: { id: userId },
+      data: { lastSeenAt },
+    });
+  }
+
+  private async getConversationPartners(
+    userId: number,
+    userType: 'service_provider' | 'consumer'
+  ): Promise<Array<{ userId: number; userType: 'service_provider' | 'consumer' }>> {
+    const prisma = prismaService.getPrismaClient();
+    const partnerMap = new Map<string, { userId: number; userType: 'service_provider' | 'consumer' }>();
+
+    if (userType === 'consumer') {
+      const conversations = await prisma.conversation.findMany({
+        where: { consumerId: userId },
+        select: { serviceProviderId: true },
+      });
+      for (const conversation of conversations) {
+        const key = `service_provider:${conversation.serviceProviderId}`;
+        partnerMap.set(key, {
+          userId: conversation.serviceProviderId,
+          userType: 'service_provider',
+        });
+      }
+    } else {
+      const conversations = await prisma.conversation.findMany({
+        where: { serviceProviderId: userId },
+        select: { consumerId: true },
+      });
+      for (const conversation of conversations) {
+        const key = `consumer:${conversation.consumerId}`;
+        partnerMap.set(key, {
+          userId: conversation.consumerId,
+          userType: 'consumer',
+        });
+      }
+    }
+
+    return Array.from(partnerMap.values());
+  }
+
+  private async broadcastPresenceToPartners(
+    userId: number,
+    userType: 'service_provider' | 'consumer',
+    status: 'online' | 'offline',
+    lastSeenAt: Date | null
+  ) {
+    try {
+      const partners = await this.getConversationPartners(userId, userType);
+      const payload = {
+        type: 'user_presence',
+        userId,
+        userType,
+        status,
+        lastSeenAt: lastSeenAt?.toISOString() ?? null,
+      };
+
+      for (const partner of partners) {
+        this.io
+          .to(`${partner.userType}_${partner.userId}`)
+          .emit('user_presence', payload);
+      }
+    } catch (error) {
+      console.error('Error broadcasting user presence:', error);
+    }
   }
 
   // Check if user is online

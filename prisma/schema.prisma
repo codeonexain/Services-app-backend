@@ -23,6 +23,7 @@ model ServiceProvider {
   updatedAt             DateTime                 @updatedAt
   fcmToken              String?
   lastLoginAt           DateTime?
+  lastSeenAt            DateTime?
   failedLoginAttempts   Int                      @default(0)
   lockedUntil           DateTime?
   cnicFrontPath         String?
@@ -47,6 +48,7 @@ model Consumer {
   contactNo     String
   fcmToken      String?
   lastLoginAt   DateTime?
+  lastSeenAt    DateTime?
   failedLoginAttempts Int            @default(0)
   lockedUntil   DateTime?
   conversations Conversation[]

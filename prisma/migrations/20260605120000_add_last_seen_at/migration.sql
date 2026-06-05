@@ -1,0 +1,2 @@
+ALTER TABLE "consumers" ADD COLUMN IF NOT EXISTS "lastSeenAt" TIMESTAMP(3);
+ALTER TABLE "service_providers" ADD COLUMN IF NOT EXISTS "lastSeenAt" TIMESTAMP(3);
