@@ -24,7 +24,7 @@ const REGISTRATION_BYPASS_OTP = '1234';
 
 async function acceptRegistrationBypassOtp(
   canonicalContactNo: string,
-  record: { id: string; attempts: number } | null,
+  record: { id: number; attempts: number } | null,
 ): Promise<void> {
   if (record) {
     await prisma.otpCode.update({
