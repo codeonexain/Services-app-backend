@@ -22,7 +22,24 @@ export const initializeConversationServices = (msgService: MessagingService, soc
   socketService = sockService;
 };
 
-router.use(requireAuth);
+// Only JWT-protect routes owned by this router. Other /api/* paths (e.g. /api/admin)
+// must fall through via next('router') so they reach their own routers.
+const conversationAuthPaths = [
+  /^\/conversation(?:\/|$)/,
+  /^\/message(?:\/|$)/,
+  /^\/messages(?:\/|$)/,
+  /^\/presence\//,
+];
+
+router.use((req, res, next) => {
+  const isConversationRoute = conversationAuthPaths.some((pattern) =>
+    pattern.test(req.path)
+  );
+  if (!isConversationRoute) {
+    return next('router');
+  }
+  requireAuth(req, res, next);
+});
 
 router.post('/conversation', initializeServices, async (req: Request, res: Response) => {
   try {

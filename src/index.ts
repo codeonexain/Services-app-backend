@@ -44,6 +44,7 @@ app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
 setupSwagger(app);
 
+app.use('/api/admin', adminRoutes);
 app.use('/api', serviceProviderRoutes);
 app.use('/api', consumerRoutes);
 app.use('/api', otpRoutes);
@@ -51,7 +52,6 @@ app.use('/api', conversationRoutes);
 app.use('/api', notificationRoutes);
 app.use('/sms', smsRoutes);
 app.use('/api/reviews', reviewRoutes);
-app.use('/api/admin', adminRoutes);
 
 app.get('/health', (req: Request, res: Response) => {
   res.json({

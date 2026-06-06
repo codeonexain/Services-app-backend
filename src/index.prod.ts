@@ -88,6 +88,7 @@ app.use(express.static(path.join(__dirname, '../public')));
 
 // Uploaded files served via GET /api/admin/uploads/file/:filename (admin auth required)
 
+app.use('/api/admin', adminRoutes);
 app.use('/api', serviceProviderRoutes);
 app.use('/api', consumerRoutes);
 app.use('/api', otpRoutes);
@@ -95,7 +96,6 @@ app.use('/api/reviews', reviewRoutes);
 app.use('/api', conversationRoutes);
 app.use('/api', notificationRoutes);
 app.use('/sms', smsRoutes);
-app.use('/api/admin', adminRoutes);
 
 
 app.get('/health', (req: Request, res: Response) => {
