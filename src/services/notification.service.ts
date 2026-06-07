@@ -224,7 +224,7 @@ export class NotificationService {
 
       // Send push notification if FCM token exists
       if (fcmToken) {
-        const success = await fcmService.sendToDevice(fcmToken, {
+        const sendResult = await fcmService.sendToDeviceWithResult(fcmToken, {
           title: payload.title,
           body: payload.message,
           data: payload.data ? Object.fromEntries(
@@ -235,10 +235,31 @@ export class NotificationService {
           sound: 'default'
         });
 
-        if (success) {
+        if (sendResult.success) {
           console.log(`Push notification sent successfully to ${recipientType} ${recipientId}`);
         } else {
           console.error(`Failed to send push notification to ${recipientType} ${recipientId}`);
+
+          const shouldClearToken = sendResult.errorCode === 'messaging/registration-token-not-registered'
+            || sendResult.errorCode === 'messaging/invalid-registration-token';
+
+          if (shouldClearToken) {
+            if (recipientType === 'service_provider') {
+              await prismaService.getPrismaClient().serviceProvider.update({
+                where: { id: recipientId },
+                data: { fcmToken: null }
+              });
+            } else {
+              await prismaService.getPrismaClient().consumer.update({
+                where: { id: recipientId },
+                data: { fcmToken: null }
+              });
+            }
+
+            console.log(
+              `Cleared invalid FCM token for ${recipientType} ${recipientId} due to ${sendResult.errorCode}`
+            );
+          }
         }
       } else {
         console.log(`No FCM token found for ${recipientType} ${recipientId}`);

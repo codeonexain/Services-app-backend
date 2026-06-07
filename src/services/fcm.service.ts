@@ -13,6 +13,13 @@ export interface FCMNotificationOptions {
   priority?: 'normal' | 'high';
 }
 
+export interface FCMSendResult {
+  success: boolean;
+  messageId?: string;
+  errorCode?: string;
+  errorMessage?: string;
+}
+
 export class FCMService {
   private static instance: FCMService;
   private app: admin.app.App | null = null;
@@ -75,9 +82,22 @@ export class FCMService {
     payload: FCMNotificationPayload,
     options?: FCMNotificationOptions
   ): Promise<boolean> {
+    const result = await this.sendToDeviceWithResult(token, payload, options);
+    return result.success;
+  }
+
+  async sendToDeviceWithResult(
+    token: string,
+    payload: FCMNotificationPayload,
+    options?: FCMNotificationOptions
+  ): Promise<FCMSendResult> {
     if (!this.app) {
       console.error('Firebase Admin SDK not initialized');
-      return false;
+      return {
+        success: false,
+        errorCode: 'messaging/app-not-initialized',
+        errorMessage: 'Firebase Admin SDK not initialized'
+      };
     }
 
     try {
@@ -108,12 +128,20 @@ export class FCMService {
         },
       };
 
-      const response = await admin.messaging().send(message);
-      console.log('Successfully sent message:', response);
-      return true;
-    } catch (error) {
+      const messageId = await admin.messaging().send(message);
+      console.log('Successfully sent message:', messageId);
+      return {
+        success: true,
+        messageId
+      };
+    } catch (error: unknown) {
+      const firebaseError = error as { code?: string; message?: string };
       console.error('Error sending FCM message:', error);
-      return false;
+      return {
+        success: false,
+        ...(firebaseError?.code ? { errorCode: firebaseError.code } : {}),
+        ...(firebaseError?.message ? { errorMessage: firebaseError.message } : {})
+      };
     }
   }
 
