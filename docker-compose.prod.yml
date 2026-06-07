@@ -48,38 +48,25 @@ services:
       migrate:
         condition: service_completed_successfully
     networks:
-      - hojaega_net
+      hojaega_net:
+        driver: bridge
+
+      proxy:
+        external: true
     environment:
       - DB_HOST=db
       - HEALTHCHECK_PORT=3000
-
-
-  caddy:
-    image: caddy:latest
-    container_name: hojaega_caddy
-    restart: always
-    ports:
-      - "80:80"
-      - "443:443"
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile
-      - caddy_data:/data
-      - caddy_config:/config
-    depends_on:
-      - backend
-    networks:
-      - hojaega_net
-
 
 volumes:
   pgdata:
   screenshots:
   uploads:
-  caddy_data:
-  caddy_config:
 
 networks:
   hojaega_net:
     driver: bridge
+
+  proxy:
+    external: true
 
 
