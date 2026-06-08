@@ -1,12 +1,11 @@
 import express, { Request, Response, NextFunction } from 'express';
 import helmet from 'helmet';
 import compression from 'compression';
-import { adminLimiter, globalApiLimiter, smsLimiter } from './rateLimiters';
+import { adminLimiter, smsLimiter } from './rateLimiters';
 
 export function applySecurityMiddleware(app: express.Application): void {
   app.use(helmet());
   app.use(compression());
-  app.use('/api/', globalApiLimiter);
   app.use('/api/admin', adminLimiter);
   app.use('/sms', smsLimiter);
 }

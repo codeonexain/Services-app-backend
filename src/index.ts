@@ -19,6 +19,7 @@ import adminRoutes from './routes/adminRoutes';
 import { validateAdminKeyConfig } from './middleware/adminAuth';
 import { validateJwtConfig } from './utils/jwt';
 import { applyCors, applySecurityMiddleware } from './middleware/security';
+import { globalApiLimiter } from './middleware/rateLimiters';
 
 validateAdminKeyConfig();
 validateJwtConfig();
@@ -45,10 +46,11 @@ app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 setupSwagger(app);
 
 app.use('/api/admin', adminRoutes);
+app.use('/api', conversationRoutes);
+app.use('/api', globalApiLimiter);
 app.use('/api', serviceProviderRoutes);
 app.use('/api', consumerRoutes);
 app.use('/api', otpRoutes);
-app.use('/api', conversationRoutes);
 app.use('/api', notificationRoutes);
 app.use('/sms', smsRoutes);
 app.use('/api/reviews', reviewRoutes);

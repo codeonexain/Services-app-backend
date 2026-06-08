@@ -17,6 +17,24 @@ export const globalApiLimiter = rateLimit({
   },
 });
 
+export const chatApiLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 200,
+  keyGenerator: (req: Request) => {
+    const authHeader = req.headers.authorization;
+    if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
+      return authHeader.slice(7);
+    }
+    return req.ip || 'unknown';
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    error: 'Too many chat requests',
+    message: 'Chat rate limit exceeded. Please wait a moment and try again.',
+  },
+});
+
 export const signInLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 10,

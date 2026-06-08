@@ -3,9 +3,11 @@ import { MessagingService } from '../services/messaging.service';
 import { SocketService } from '../services/socket.service';
 import { prismaService } from '../services/prisma.service';
 import { requireAuth } from '../middleware/auth';
+import { chatApiLimiter } from '../middleware/rateLimiters';
 import { getConversationIfParticipant } from '../utils/conversationAccess';
 
 const router = Router();
+router.use(chatApiLimiter);
 
 let messagingService: MessagingService;
 let socketService: SocketService;
