@@ -33,29 +33,35 @@ services:
     command: sh -c "npx prisma migrate deploy"
     restart: "no"
 
-  backend:
-    build:
-      context: .
-      dockerfile: Dockerfile.prod
-    container_name: hojaega-backend
-    env_file:
-      - .env.prod
-    volumes:
-      - screenshots:/app/screenshots
-      - ./firebase-service-account.json:/app/firebase-service-account.json
-      - uploads:/app/public/uploads
-    depends_on:
-      db:
-        condition: service_healthy
-      migrate:
-        condition: service_completed_successfully
-    networks:
-      - hojaega_net
-      - proxy
-    environment:
-      - DB_HOST=db
-      - HEALTHCHECK_PORT=3000
+backend:
+  build:
+    context: .
+    dockerfile: Dockerfile.prod
+  container_name: hojaega-backend
+  env_file:
+    - .env.prod
+  volumes:
+    - screenshots:/app/screenshots
+    - ./firebase-service-account.json:/app/firebase-service-account.json
+    - uploads:/app/public/uploads
+  depends_on:
+    db:
+      condition: service_healthy
+    migrate:
+      condition: service_completed_successfully
+  networks:
+    - hojaega_net
+    - proxy
+  environment:
+    - DB_HOST=db
+    - HEALTHCHECK_PORT=3000
 
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "5"
+      
 volumes:
   pgdata:
   screenshots:
