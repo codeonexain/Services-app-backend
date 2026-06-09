@@ -155,8 +155,9 @@ export class MessagingService {
         data: { lastMessageAt: new Date() }
       });
 
+      const formattedMessage = this.formatMessageForClient(message);
       const lastMessageAt = new Date().toISOString();
-      const lastMessage = { ...message, messageType: data.messageType };
+      const lastMessage = { ...formattedMessage, messageType: data.messageType };
 
       // Send real-time message via socket
       this.socketService.sendMessageToConversation(data.conversationId, {
@@ -213,7 +214,7 @@ export class MessagingService {
         }
       }
 
-      return message;
+      return formattedMessage;
     } catch (error) {
       console.error('Error sending message:', error);
       throw new Error('Failed to send message');
@@ -329,13 +330,13 @@ export class MessagingService {
     });
   }
 
-  // Get conversation messages (excludes delete-for-me and delete-for-all)
+  // Latest chunk first (beforeId = load older). Returns chronological order.
   async getConversationMessages(
     conversationId: number,
     viewerId: number,
     viewerType: 'service_provider' | 'consumer',
     limit: number = 50,
-    offset: number = 0
+    beforeId?: number
   ) {
     try {
       const messages = await prismaService.getPrismaClient().message.findMany({
@@ -351,11 +352,18 @@ export class MessagingService {
         },
         orderBy: { createdAt: 'desc' },
         take: limit,
-        skip: offset,
+        ...(beforeId !== undefined
+          ? { cursor: { id: beforeId }, skip: 1 }
+          : {}),
         select: messageSelect,
       });
 
-      return messages.reverse().map((msg) => this.formatMessageForClient(msg));
+      const chronological = messages.reverse().map((msg) => this.formatMessageForClient(msg));
+
+      return {
+        messages: chronological,
+        hasMore: messages.length === limit,
+      };
     } catch (error) {
       console.error('Error getting conversation messages:', error);
       throw new Error('Failed to get conversation messages');

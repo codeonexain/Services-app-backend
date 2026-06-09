@@ -252,17 +252,16 @@ router.get('/conversation/:conversationId/messages', initializeServices, async (
         ? 'service_provider'
         : 'consumer';
 
-    const messages = await messagingService.getConversationMessages(
+    const result = await messagingService.getConversationMessages(
       parseInt(conversationId!),
       viewerId,
       viewerType,
-      parseInt(limit as string),
-      parseInt(offset as string)
+      parseInt(limit as string)
     );
 
       res.json({
         success: true,
-        messages,
+        ...result,
         conversationId: parseInt(conversationId!)
       });
   } catch (error: any) {

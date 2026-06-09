@@ -226,7 +226,11 @@ router.put('/conversation/:id/status', initializeServices, async (req: Request, 
 router.post('/message', initializeServices, async (req: Request, res: Response) => {
   try {
     const auth = req.auth!;
-    const { id, content, replyToMessageId } = req.body;
+    const { id, content, replyToMessageId: rawReplyToMessageId } = req.body;
+    const replyToMessageId =
+      rawReplyToMessageId != null && rawReplyToMessageId !== ''
+        ? Number(rawReplyToMessageId)
+        : undefined;
 
     if (!id || !content) {
       return res.status(400).json({ error: 'id (conversation ID) and content are required' });
@@ -251,7 +255,8 @@ router.post('/message', initializeServices, async (req: Request, res: Response) 
       messageType: 'GENERAL',
       content,
       metadata: {},
-      ...(typeof replyToMessageId === 'number' && { replyToMessageId }),
+      ...(replyToMessageId != null &&
+        !Number.isNaN(replyToMessageId) && { replyToMessageId }),
     });
 
     res.status(201).json({ success: true, message });
@@ -280,13 +285,26 @@ router.get('/messages', initializeServices, async (req: Request, res: Response) 
     }
 
     const auth = req.auth!;
-    const messages = await messagingService.getConversationMessages(
+    const limit = Math.min(parseInt((req.query.limit as string) || '50', 10) || 50, 100);
+    const beforeIdRaw = req.query.beforeId as string | undefined;
+    const beforeId =
+      beforeIdRaw !== undefined && beforeIdRaw !== ''
+        ? parseInt(beforeIdRaw, 10)
+        : undefined;
+
+    if (beforeIdRaw !== undefined && beforeIdRaw !== '' && isNaN(beforeId!)) {
+      return res.status(400).json({ error: 'beforeId must be a valid number' });
+    }
+
+    const result = await messagingService.getConversationMessages(
       conversationId,
       auth.sub,
-      auth.type
+      auth.type,
+      limit,
+      beforeId
     );
 
-    return res.json({ success: true, messages });
+    return res.json({ success: true, ...result });
   } catch (error: any) {
     console.error('Error fetching messages:', error);
     return res.status(500).json({ error: error.message || 'Failed to fetch messages' });
