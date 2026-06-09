@@ -208,6 +208,64 @@ export class SocketService {
     this.io.to(`${userType}_${userId}`).emit('notification', notification);
   }
 
+  // Update chat list row (latest message preview, title, per-conversation unread)
+  public sendConversationUpdated(
+    userId: number,
+    userType: 'service_provider' | 'consumer',
+    payload: {
+      conversationId: number;
+      lastMessageAt: string;
+      lastMessage: Record<string, unknown>;
+      title: string;
+      unreadCount: number;
+      totalUnreadCount: number;
+    }
+  ) {
+    this.io.to(`${userType}_${userId}`).emit('conversation_updated', {
+      type: 'conversation_updated',
+      ...payload,
+    });
+  }
+
+  // Update dashboard badge total unread count
+  public sendUnreadCountUpdated(
+    userId: number,
+    userType: 'service_provider' | 'consumer',
+    payload: {
+      totalUnreadCount: number;
+      conversationId?: number;
+      unreadCount?: number;
+    }
+  ) {
+    this.io.to(`${userType}_${userId}`).emit('unread_count_updated', {
+      type: 'unread_count_updated',
+      ...payload,
+    });
+  }
+
+  public sendMessageUpdatedToConversation(conversationId: number, message: Record<string, unknown>) {
+    this.io.to(`conversation_${conversationId}`).emit('message_updated', {
+      type: 'message_updated',
+      message,
+    });
+  }
+
+  public sendMessageDeletedToConversation(
+    conversationId: number,
+    payload: {
+      messageId: number;
+      conversationId: number;
+      scope: 'for_me' | 'for_all';
+      deletedByUserId: number;
+      deletedByUserType: string;
+    }
+  ) {
+    this.io.to(`conversation_${conversationId}`).emit('message_deleted', {
+      type: 'message_deleted',
+      ...payload,
+    });
+  }
+
   // Broadcast read receipts to everyone in the conversation room
   public sendMessagesReadToConversation(
     conversationId: number,

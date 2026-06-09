@@ -119,6 +119,41 @@ export class NotificationService {
 
 
 
+  async dismissMessageNotificationsForConversation(
+    conversationId: number,
+    recipientId: number,
+    recipientType: 'service_provider' | 'consumer'
+  ) {
+    const prisma = prismaService.getPrismaClient();
+    const notifications = await prisma.notification.findMany({
+      where: {
+        recipientId,
+        recipientType,
+        type: 'NEW_MESSAGE',
+        status: { not: 'ARCHIVED' },
+      },
+      select: { id: true, data: true },
+    });
+
+    const idsToRemove = notifications
+      .filter((n) => {
+        const data = n.data as Record<string, unknown> | null;
+        const cid = data?.conversationId;
+        return cid === conversationId || cid?.toString() === conversationId.toString();
+      })
+      .map((n) => n.id);
+
+    if (idsToRemove.length === 0) {
+      return 0;
+    }
+
+    const result = await prisma.notification.deleteMany({
+      where: { id: { in: idsToRemove } },
+    });
+
+    return result.count;
+  }
+
   // Delete notification
   async deleteNotification(notificationId: number, userId: number, userType: 'service_provider' | 'consumer') {
     try {
@@ -186,7 +221,12 @@ export class NotificationService {
           conversationId,
           senderId,
           senderType,
-          senderName
+          senderName,
+          serviceProviderId: conversation.serviceProviderId,
+          consumerId: conversation.consumerId,
+          serviceProviderName: conversation.serviceProvider.name,
+          consumerName: conversation.consumer.name,
+          serviceType: 'Service Provider',
         }
       });
 

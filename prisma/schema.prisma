@@ -103,20 +103,38 @@ model Conversation {
 }
 
 model Message {
-  id             Int          @id @default(autoincrement())
-  conversationId Int
-  senderId       Int
-  senderType     String
-  messageType    MessageType  @default(GENERAL)
-  content        String
-  metadata       Json?
-  isRead         Boolean      @default(false)
-  createdAt      DateTime     @default(now())
-  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  id               Int             @id @default(autoincrement())
+  conversationId   Int
+  senderId         Int
+  senderType       String
+  messageType      MessageType     @default(GENERAL)
+  content          String
+  metadata         Json?
+  isRead           Boolean         @default(false)
+  replyToMessageId Int?
+  editedAt         DateTime?
+  deletedForAll    Boolean         @default(false)
+  createdAt        DateTime        @default(now())
+  conversation     Conversation    @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  replyTo          Message?        @relation("MessageReplies", fields: [replyToMessageId], references: [id], onDelete: SetNull)
+  replies          Message[]       @relation("MessageReplies")
+  hiddenFor        MessageHidden[]
 
   @@index([conversationId, createdAt])
   @@index([senderId, senderType])
   @@map("messages")
+}
+
+model MessageHidden {
+  id        Int      @id @default(autoincrement())
+  messageId Int
+  userId    Int
+  userType  String
+  createdAt DateTime @default(now())
+  message   Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId, userType])
+  @@map("message_hidden")
 }
 
 model Notification {

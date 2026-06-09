@@ -246,11 +246,19 @@ router.get('/conversation/:conversationId/messages', initializeServices, async (
     const { conversationId } = req.params;
     const { limit = 50, offset = 0 } = req.query;
 
-          const messages = await messagingService.getConversationMessages(
-        parseInt(conversationId!),
-        parseInt(limit as string),
-        parseInt(offset as string)
-      );
+    const viewerId = parseInt((req.query.viewerId as string) || '0', 10);
+    const viewerType =
+      (req.query.viewerType as string) === 'service_provider'
+        ? 'service_provider'
+        : 'consumer';
+
+    const messages = await messagingService.getConversationMessages(
+      parseInt(conversationId!),
+      viewerId,
+      viewerType,
+      parseInt(limit as string),
+      parseInt(offset as string)
+    );
 
       res.json({
         success: true,
