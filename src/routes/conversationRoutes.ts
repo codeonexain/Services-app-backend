@@ -115,7 +115,7 @@ router.get('/conversation', initializeServices, async (req: Request, res: Respon
       const conversation = await prismaService.getPrismaClient().conversation.findUnique({
         where: { id: conversationId },
         include: {
-          serviceProvider: { select: { id: true, name: true, city: true, skillset: true } },
+          serviceProvider: { select: { id: true, name: true, city: true, skillset: true, profilePicPath: true } },
           consumer: { select: { id: true, name: true, city: true } },
           ...(includeMessages === 'true' && {
             messages: {
@@ -162,7 +162,7 @@ router.get('/conversation', initializeServices, async (req: Request, res: Respon
         ? await prismaService.getPrismaClient().conversation.findMany({
             where: { serviceProviderId: userIdNum },
             include: {
-              serviceProvider: { select: { id: true, name: true, city: true, skillset: true } },
+              serviceProvider: { select: { id: true, name: true, city: true, skillset: true, profilePicPath: true } },
               consumer: { select: { id: true, name: true, city: true } },
               ...(includeMessages === 'true' && {
                 messages: { orderBy: { createdAt: 'desc' }, take: 1 },
@@ -173,7 +173,7 @@ router.get('/conversation', initializeServices, async (req: Request, res: Respon
         : await prismaService.getPrismaClient().conversation.findMany({
             where: { consumerId: userIdNum },
             include: {
-              serviceProvider: { select: { id: true, name: true, city: true, skillset: true } },
+              serviceProvider: { select: { id: true, name: true, city: true, skillset: true, profilePicPath: true } },
               consumer: { select: { id: true, name: true, city: true } },
               ...(includeMessages === 'true' && {
                 messages: { orderBy: { createdAt: 'desc' }, take: 1 },
@@ -211,7 +211,7 @@ router.put('/conversation/:id/status', initializeServices, async (req: Request, 
       where: { id: conversationId },
       data: { status },
       include: {
-        serviceProvider: { select: { id: true, name: true, city: true, skillset: true } },
+        serviceProvider: { select: { id: true, name: true, city: true, skillset: true, profilePicPath: true } },
         consumer: { select: { id: true, name: true, city: true } },
       },
     });

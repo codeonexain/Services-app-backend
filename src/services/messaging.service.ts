@@ -500,7 +500,7 @@ export class MessagingService {
           ? { serviceProviderId: userId }
           : { consumerId: userId },
         include: {
-          serviceProvider: { select: { id: true, name: true, city: true, skillset: true } },
+          serviceProvider: { select: { id: true, name: true, city: true, skillset: true, profilePicPath: true } },
           consumer: { select: { id: true, name: true, city: true } },
           messages: {
             orderBy: { createdAt: 'desc' },
