@@ -9,5 +9,7 @@ export function sanitizeConsumer(record: Record<string, unknown>) {
 }
 
 export function sanitizeServiceProvider(record: Record<string, unknown>) {
-  return omitPin(record);
+  const { cnicFrontPath: _cnicFront, cnicBackPath: _cnicBack, ...safe } =
+    omitPin(record);
+  return safe;
 }

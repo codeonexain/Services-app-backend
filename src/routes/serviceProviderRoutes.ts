@@ -23,6 +23,10 @@ import {
 } from '../utils/accountLockout';
 import { contactNoWhereClause, validateContactNo } from '../utils/contactNo';
 import { signInLimiter } from '../middleware/rateLimiters';
+import {
+  cleanupUploadedFiles,
+  validateImageFilePath,
+} from '../utils/imageUpload';
 
 const router = Router();
 
@@ -56,6 +60,34 @@ const upload = multer({
     cb(null, true);
   },
 });
+
+const registrationUpload = upload.fields([
+  { name: 'cnicFront', maxCount: 1 },
+  { name: 'cnicBack', maxCount: 1 },
+  { name: 'profilePic', maxCount: 1 },
+]);
+
+function handleRegistrationUpload(
+  req: Request,
+  res: Response,
+  next: (err?: unknown) => void
+) {
+  registrationUpload(req, res, (err: unknown) => {
+    if (!err) return next();
+    if (err instanceof multer.MulterError) {
+      const message =
+        err.code === 'LIMIT_FILE_SIZE'
+          ? 'Each image must be 5 MB or smaller.'
+          : err.message;
+      return res.status(400).json({ success: false, message });
+    }
+    const message =
+      err instanceof Error
+        ? err.message
+        : 'Invalid upload. Only JPEG, PNG, and WebP images are allowed.';
+    return res.status(400).json({ success: false, message });
+  });
+}
 
 // Debug endpoint: accept a single image and return raw OCR text (local use only)
 router.post('/debug/ocr', upload.single('image'), async (req: Request, res: Response) => {
@@ -217,6 +249,49 @@ router.get('/sp-list', async (req: Request, res: Response) => {
 });
 
 
+router.get('/sp/:id/profile-picture', async (req: Request, res: Response) => {
+  try {
+    const id = parseInt(req.params.id ?? '', 10);
+    if (!id || Number.isNaN(id)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Valid service provider ID is required',
+      });
+    }
+
+    const serviceProvider = await prismaService.getPrismaClient().serviceProvider.findFirst({
+      where: { id, isActive: true },
+      select: { profilePicPath: true },
+    });
+
+    if (!serviceProvider?.profilePicPath) {
+      return res.status(404).json({
+        success: false,
+        message: 'Profile picture not found',
+      });
+    }
+
+    const filename = path.basename(serviceProvider.profilePicPath);
+    const filePath = path.resolve(uploadDir, filename);
+    const rootResolved = path.resolve(uploadDir);
+    if (!filePath.startsWith(rootResolved)) {
+      return res.status(400).json({ success: false, message: 'Invalid file path' });
+    }
+
+    if (!fs.existsSync(filePath)) {
+      return res.status(404).json({ success: false, message: 'Profile picture file not found' });
+    }
+
+    return res.sendFile(filePath);
+  } catch (error) {
+    console.error('Error serving profile picture:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Internal server error',
+    });
+  }
+});
+
 router.get('/sp-get/:id', async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
@@ -238,8 +313,21 @@ router.get('/sp-get/:id', async (req: Request, res: Response) => {
       });
     }
 
+    const reviews = await prismaService.getPrismaClient().review.findMany({
+      where: { serviceProviderId: serviceProvider.id },
+    });
+    const reviewCount = reviews.length;
+    const averageRating =
+      reviewCount > 0
+        ? reviews.reduce((sum, r) => sum + r.rating, 0) / reviewCount
+        : null;
+
     // Get service provider with conversation IDs
-    let serviceProviderWithConversations = await getServiceProviderWithConversations(serviceProvider);
+    let serviceProviderWithConversations = await getServiceProviderWithConversations({
+      ...serviceProvider,
+      reviewCount,
+      averageRating,
+    });
     const skillsetRaw = serviceProviderWithConversations.skillset as string | undefined;
     serviceProviderWithConversations = {
       ...serviceProviderWithConversations,
@@ -261,7 +349,7 @@ router.get('/sp-get/:id', async (req: Request, res: Response) => {
 
 
 // Accept multipart form data with required fields cnicFront, cnicBack, and profilePic
-router.post('/sp-create', upload.fields([{ name: 'cnicFront' }, { name: 'cnicBack' }, { name: 'profilePic' }]), validateServiceProvider, async (req: TypedRequest, res: Response) => {
+router.post('/sp-create', handleRegistrationUpload, validateServiceProvider, async (req: TypedRequest, res: Response) => {
   try {
   const { name, city, skillset, contactNo, pin, description, experience, fcmToken } = req.body;
   // Extract uploaded files if present
@@ -269,6 +357,18 @@ router.post('/sp-create', upload.fields([{ name: 'cnicFront' }, { name: 'cnicBac
   const cnicFrontFile = files['cnicFront'] && files['cnicFront'][0] ? files['cnicFront'][0] : null;
   const cnicBackFile = files['cnicBack'] && files['cnicBack'][0] ? files['cnicBack'][0] : null;
   const profilePicFile = files['profilePic'] && files['profilePic'][0] ? files['profilePic'][0] : null;
+
+  const uploadedFiles = [cnicFrontFile, cnicBackFile, profilePicFile];
+  for (const file of uploadedFiles) {
+    if (file && !validateImageFilePath(file.path)) {
+      cleanupUploadedFiles(uploadedFiles);
+      return res.status(400).json({
+        success: false,
+        message:
+          'One or more uploads are not valid images. Please use JPG, PNG, or WebP photos only.',
+      });
+    }
+  }
 
   // Enforce CNIC and profile pic uploads as mandatory
   if (!cnicFrontFile || !cnicBackFile) {
