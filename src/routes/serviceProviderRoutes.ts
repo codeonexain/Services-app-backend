@@ -67,6 +67,8 @@ const registrationUpload = upload.fields([
   { name: 'profilePic', maxCount: 1 },
 ]);
 
+const profilePicUpdateUpload = upload.fields([{ name: 'profilePic', maxCount: 1 }]);
+
 function handleRegistrationUpload(
   req: Request,
   res: Response,
@@ -87,6 +89,50 @@ function handleRegistrationUpload(
         : 'Invalid upload. Only JPEG, PNG, and WebP images are allowed.';
     return res.status(400).json({ success: false, message });
   });
+}
+
+function handleProfilePicUpdateUpload(
+  req: Request,
+  res: Response,
+  next: (err?: unknown) => void
+) {
+  profilePicUpdateUpload(req, res, (err: unknown) => {
+    if (!err) return next();
+    if (err instanceof multer.MulterError) {
+      const message =
+        err.code === 'LIMIT_FILE_SIZE'
+          ? 'Profile picture must be 5 MB or smaller.'
+          : err.message;
+      return res.status(400).json({ success: false, message });
+    }
+    const message =
+      err instanceof Error
+        ? err.message
+        : 'Invalid upload. Only JPEG, PNG, and WebP images are allowed.';
+    return res.status(400).json({ success: false, message });
+  });
+}
+
+function sendStoredUploadFile(res: Response, storedPath: string | null | undefined) {
+  if (!storedPath) {
+    return res.status(404).json({
+      success: false,
+      message: 'Image not found',
+    });
+  }
+
+  const filename = path.basename(storedPath);
+  const filePath = path.resolve(uploadDir, filename);
+  const rootResolved = path.resolve(uploadDir);
+  if (!filePath.startsWith(rootResolved)) {
+    return res.status(400).json({ success: false, message: 'Invalid file path' });
+  }
+
+  if (!fs.existsSync(filePath)) {
+    return res.status(404).json({ success: false, message: 'Image file not found' });
+  }
+
+  return res.sendFile(filePath);
 }
 
 // Debug endpoint: accept a single image and return raw OCR text (local use only)
@@ -154,7 +200,9 @@ router.post('/debug/ocr', upload.single('image'), async (req: Request, res: Resp
 });
 
 // Helper function to get service provider with conversation IDs
-async function getServiceProviderWithConversations(serviceProvider: any) {
+async function getServiceProviderWithConversations(
+  serviceProvider: any
+): Promise<Record<string, unknown>> {
   const conversations = await prismaService.getPrismaClient().conversation.findMany({
     where: { serviceProviderId: serviceProvider.id },
     select: { id: true }
@@ -292,6 +340,109 @@ router.get('/sp/:id/profile-picture', async (req: Request, res: Response) => {
   }
 });
 
+router.get(
+  '/sp/:id/cnic/:side',
+  requireAuth,
+  requireUserType('service_provider'),
+  requireSelfParam('id'),
+  async (req: Request, res: Response) => {
+    try {
+      const id = parseInt(req.params.id ?? '', 10);
+      const side = req.params.side;
+      if (!id || Number.isNaN(id)) {
+        return res.status(400).json({
+          success: false,
+          message: 'Valid service provider ID is required',
+        });
+      }
+      if (side !== 'front' && side !== 'back') {
+        return res.status(400).json({
+          success: false,
+          message: 'CNIC side must be front or back',
+        });
+      }
+
+      const serviceProvider = await prismaService.getPrismaClient().serviceProvider.findFirst({
+        where: { id, isActive: true },
+        select: { cnicFrontPath: true, cnicBackPath: true },
+      });
+
+      if (!serviceProvider) {
+        return res.status(404).json({
+          success: false,
+          message: 'Service provider not found',
+        });
+      }
+
+      const storedPath =
+        side === 'front' ? serviceProvider.cnicFrontPath : serviceProvider.cnicBackPath;
+      return sendStoredUploadFile(res, storedPath);
+    } catch (error) {
+      console.error('Error serving CNIC image:', error);
+      return res.status(500).json({
+        success: false,
+        message: 'Internal server error',
+      });
+    }
+  }
+);
+
+router.get(
+  '/sp/:id/my-profile',
+  requireAuth,
+  requireUserType('service_provider'),
+  requireSelfParam('id'),
+  async (req: Request, res: Response) => {
+    try {
+      const id = parseInt(req.params.id ?? '', 10);
+      if (!id || Number.isNaN(id)) {
+        return res.status(400).json({
+          success: false,
+          message: 'Valid service provider ID is required',
+        });
+      }
+
+      const serviceProvider = await prismaService.getPrismaClient().serviceProvider.findFirst({
+        where: { id, isActive: true },
+      });
+
+      if (!serviceProvider) {
+        return res.status(404).json({
+          success: false,
+          message: 'Service provider not found',
+        });
+      }
+
+      const reviews = await prismaService.getPrismaClient().review.findMany({
+        where: { serviceProviderId: serviceProvider.id },
+      });
+      const reviewCount = reviews.length;
+      const averageRating =
+        reviewCount > 0
+          ? reviews.reduce((sum, r) => sum + r.rating, 0) / reviewCount
+          : null;
+
+      const skillsetRaw = serviceProvider.skillset;
+      const payload = sanitizeServiceProvider({
+        ...serviceProvider,
+        reviewCount,
+        averageRating,
+        skillset: skillsetRaw
+          ? skillsetRaw.split(',').map((s: string) => s.trim()).filter((s: string) => s)
+          : [],
+      });
+
+      return res.json({ success: true, data: payload });
+    } catch (error) {
+      console.error('Error fetching own service provider profile:', error);
+      return res.status(500).json({
+        success: false,
+        message: 'Internal server error',
+      });
+    }
+  }
+);
+
 router.get('/sp-get/:id', async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
@@ -323,15 +474,24 @@ router.get('/sp-get/:id', async (req: Request, res: Response) => {
         : null;
 
     // Get service provider with conversation IDs
-    let serviceProviderWithConversations = await getServiceProviderWithConversations({
+    let serviceProviderWithConversations: Record<string, unknown> =
+      await getServiceProviderWithConversations({
       ...serviceProvider,
       reviewCount,
       averageRating,
     });
-    const skillsetRaw = serviceProviderWithConversations.skillset as string | undefined;
+    const skillsetRaw = serviceProviderWithConversations.skillset as
+      | string
+      | string[]
+      | undefined;
+    const skillsetList = Array.isArray(skillsetRaw)
+      ? skillsetRaw
+      : skillsetRaw
+        ? skillsetRaw.split(',').map((s: string) => s.trim()).filter((s: string) => s)
+        : [];
     serviceProviderWithConversations = {
       ...serviceProviderWithConversations,
-      skillset: skillsetRaw ? skillsetRaw.split(',').map((s: string) => s.trim()).filter((s: string) => s) : [],
+      skillset: skillsetList,
     };
     res.json({
       success: true,
@@ -630,10 +790,27 @@ router.post('/sp-create', handleRegistrationUpload, validateServiceProvider, asy
 });
 
 
-router.put('/sp-update/:id', requireAuth, requireUserType('service_provider'), requireSelfParam('id'), validateServiceProvider, async (req: TypedRequest, res: Response) => {
+router.put('/sp-update/:id', requireAuth, requireUserType('service_provider'), requireSelfParam('id'), handleProfilePicUpdateUpload, validateServiceProvider, async (req: TypedRequest, res: Response) => {
   try {
     const { id } = req.params;
     const { name, city, skillset, contactNo, pin, description, experience } = req.body;
+    const files = req.files as { [fieldname: string]: Express.Multer.File[] } | undefined;
+    const profilePicFile =
+      files && files['profilePic'] && files['profilePic'][0] ? files['profilePic'][0] : null;
+
+    if (profilePicFile) {
+      const ext = path.extname(profilePicFile.originalname).toLowerCase();
+      if (
+        !ALLOWED_EXTENSIONS.has(ext) ||
+        !ALLOWED_IMAGE_TYPES.has(profilePicFile.mimetype)
+      ) {
+        return res.status(400).json({
+          success: false,
+          message:
+            'Profile picture must be a valid JPG, PNG, or WebP image.',
+        });
+      }
+    }
 
     // Validate skillset: max 3 skills allowed (comma-separated)
     if (skillset) {
@@ -688,11 +865,11 @@ router.put('/sp-update/:id', requireAuth, requireUserType('service_provider'), r
       });
     }
 
-    // Hash the PIN if provided
+    // Hash the PIN if a new 4-digit PIN was provided
     let hashedPin: string | null = null;
-    if (pin) {
+    if (pin && /^[0-9]{4}$/.test(String(pin))) {
       const saltRounds = 10;
-      hashedPin = await bcrypt.hash(pin, saltRounds);
+      hashedPin = await bcrypt.hash(String(pin), saltRounds);
     }
 
     const updatedProvider = await prismaService.getPrismaClient().serviceProvider.update({
@@ -702,7 +879,10 @@ router.put('/sp-update/:id', requireAuth, requireUserType('service_provider'), r
         city,
         skillset,
         contactNo,
-  ...(hashedPin !== null ? { pin: hashedPin } : {}),
+        ...(hashedPin !== null ? { pin: hashedPin } : {}),
+        ...(profilePicFile
+          ? { profilePicPath: `/uploads/cnic/${profilePicFile.filename}` }
+          : {}),
         description: description || null,
         experience: experience || null
       }

@@ -54,8 +54,8 @@ export const validateServiceProvider = (req: Request, res: Response, next: NextF
     }
   }
 
-  // PIN validation (optional but if provided, must be exactly 4 digits)
-  if (pin !== undefined && pin !== null) {
+  // PIN validation (optional; omit or leave blank to keep current PIN)
+  if (pin !== undefined && pin !== null && String(pin).trim() !== '') {
     if (typeof pin !== 'string') {
       errors.push({ field: 'pin', message: 'PIN must be a string' });
     } else if (!/^[0-9]{4}$/.test(pin)) {

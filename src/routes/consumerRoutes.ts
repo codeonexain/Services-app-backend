@@ -372,7 +372,8 @@ router.get('/consumer/:id/conversations', requireAuth, requireUserType('consumer
             name: true, 
             city: true,
             contactNo: true,
-            skillset: true
+            skillset: true,
+            profilePicPath: true,
           }
         },
         messages: {

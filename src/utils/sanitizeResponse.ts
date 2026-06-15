@@ -8,8 +8,17 @@ export function sanitizeConsumer(record: Record<string, unknown>) {
   return omitPin(record);
 }
 
-export function sanitizeServiceProvider(record: Record<string, unknown>) {
-  const { cnicFrontPath: _cnicFront, cnicBackPath: _cnicBack, ...safe } =
-    omitPin(record);
-  return safe;
+export function sanitizeServiceProvider(
+  record: Record<string, unknown>
+): Record<string, unknown> {
+  const { pin: _pin, cnicFrontPath, cnicBackPath, ...safe } = record;
+  return {
+    ...safe,
+    hasCnicFront: Boolean(
+      cnicFrontPath && String(cnicFrontPath).trim().length > 0
+    ),
+    hasCnicBack: Boolean(
+      cnicBackPath && String(cnicBackPath).trim().length > 0
+    ),
+  };
 }
