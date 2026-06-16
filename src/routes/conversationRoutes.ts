@@ -226,7 +226,7 @@ router.put('/conversation/:id/status', initializeServices, async (req: Request, 
 router.post('/message', initializeServices, async (req: Request, res: Response) => {
   try {
     const auth = req.auth!;
-    const { id, content, replyToMessageId: rawReplyToMessageId } = req.body;
+    const { id, content, replyToMessageId: rawReplyToMessageId, metadata } = req.body;
     const replyToMessageId =
       rawReplyToMessageId != null && rawReplyToMessageId !== ''
         ? Number(rawReplyToMessageId)
@@ -254,7 +254,10 @@ router.post('/message', initializeServices, async (req: Request, res: Response) 
       senderType,
       messageType: 'GENERAL',
       content,
-      metadata: {},
+      metadata:
+        metadata != null && typeof metadata === 'object' && !Array.isArray(metadata)
+          ? metadata
+          : {},
       ...(replyToMessageId != null &&
         !Number.isNaN(replyToMessageId) && { replyToMessageId }),
     });

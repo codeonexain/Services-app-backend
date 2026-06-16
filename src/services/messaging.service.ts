@@ -25,6 +25,7 @@ const messageSelect = {
   editedAt: true,
   deletedForAll: true,
   createdAt: true,
+  metadata: true,
   replyTo: {
     select: {
       id: true,
@@ -469,6 +470,7 @@ export class MessagingService {
     editedAt: Date | null;
     deletedForAll: boolean;
     createdAt: Date;
+    metadata?: unknown;
     replyTo?: {
       id: number;
       senderId: number;
