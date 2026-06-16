@@ -215,6 +215,333 @@ router.get('/conversations', async (req: Request, res: Response) => {
   }
 });
 
+// ==================== ANALYTICS ENDPOINTS ====================
+
+// GET /api/admin/analytics/login-trends — login activity for last 7 days
+router.get('/analytics/login-trends', async (req: Request, res: Response) => {
+  try {
+    const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+    const prisma = prismaService.getPrismaClient();
+
+    // Consumer logins
+    const consumerLogins = await prisma.consumer.findMany({
+      where: { lastLoginAt: { gte: sevenDaysAgo } },
+      select: { lastLoginAt: true },
+    });
+
+    // Service Provider logins
+    const spLogins = await prisma.serviceProvider.findMany({
+      where: { lastLoginAt: { gte: sevenDaysAgo } },
+      select: { lastLoginAt: true },
+    });
+
+    // Group by date
+    const groupByDate = (logins: any[]) => {
+      const grouped: { [key: string]: number } = {};
+      logins.forEach((login) => {
+        if (login.lastLoginAt) {
+          const date = login.lastLoginAt.toISOString().split('T')[0];
+          grouped[date] = (grouped[date] || 0) + 1;
+        }
+      });
+      return Object.entries(grouped)
+        .sort(([dateA], [dateB]) => dateA.localeCompare(dateB))
+        .map(([date, count]) => ({ date, count }));
+    };
+
+    logAdminAction('admin.analytics_login_trends', req);
+    res.json({
+      success: true,
+      data: {
+        consumers: groupByDate(consumerLogins),
+        serviceProviders: groupByDate(spLogins),
+      },
+    });
+  } catch (error) {
+    console.error('Error fetching login trends:', error);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// GET /api/admin/analytics/last-seen — user inactivity analysis
+router.get('/analytics/last-seen', async (req: Request, res: Response) => {
+  try {
+    const prisma = prismaService.getPrismaClient();
+    const now = new Date();
+    const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+    const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+
+    // Count consumers by last seen
+    const [activeConsumers, inactiveWeekConsumers, inactiveMonthConsumers, neverLoggedConsumers] = await Promise.all([
+      prisma.consumer.count({ where: { lastLoginAt: { gte: sevenDaysAgo } } }),
+      prisma.consumer.count({ where: { lastLoginAt: { gte: thirtyDaysAgo, lt: sevenDaysAgo } } }),
+      prisma.consumer.count({ where: { lastLoginAt: { lt: thirtyDaysAgo } } }),
+      prisma.consumer.count({ where: { lastLoginAt: null } }),
+    ]);
+
+    const [activeSP, inactiveSPWeek, inactiveSPMonth, neverLoggedSP] = await Promise.all([
+      prisma.serviceProvider.count({ where: { lastLoginAt: { gte: sevenDaysAgo } } }),
+      prisma.serviceProvider.count({ where: { lastLoginAt: { gte: thirtyDaysAgo, lt: sevenDaysAgo } } }),
+      prisma.serviceProvider.count({ where: { lastLoginAt: { lt: thirtyDaysAgo } } }),
+      prisma.serviceProvider.count({ where: { lastLoginAt: null } }),
+    ]);
+
+    logAdminAction('admin.analytics_last_seen', req);
+    res.json({
+      success: true,
+      data: {
+        consumers: {
+          activeLast7Days: activeConsumers,
+          inactiveLast30Days: inactiveWeekConsumers,
+          inactiveOver30Days: inactiveMonthConsumers,
+          neverLogged: neverLoggedConsumers,
+        },
+        serviceProviders: {
+          activeLast7Days: activeSP,
+          inactiveLast30Days: inactiveSPWeek,
+          inactiveOver30Days: inactiveSPMonth,
+          neverLogged: neverLoggedSP,
+        },
+      },
+    });
+  } catch (error) {
+    console.error('Error fetching last-seen analytics:', error);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// GET /api/admin/analytics/peak-usage — logins by hour of day
+router.get('/analytics/peak-usage', async (req: Request, res: Response) => {
+  try {
+    const prisma = prismaService.getPrismaClient();
+    const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+
+    // Fetch logins from last 7 days
+    const consumerLogins = await prisma.consumer.findMany({
+      where: { lastLoginAt: { gte: sevenDaysAgo } },
+      select: { lastLoginAt: true },
+    });
+
+    const spLogins = await prisma.serviceProvider.findMany({
+      where: { lastLoginAt: { gte: sevenDaysAgo } },
+      select: { lastLoginAt: true },
+    });
+
+    // Group by hour
+    const groupByHour = (logins: any[]) => {
+      const hourCounts = Array(24).fill(0);
+      logins.forEach((login) => {
+        if (login.lastLoginAt) {
+          const hour = new Date(login.lastLoginAt).getHours();
+          hourCounts[hour]++;
+        }
+      });
+      return hourCounts.map((count, hour) => ({ hour: `${hour}:00`, count }));
+    };
+
+    logAdminAction('admin.analytics_peak_usage', req);
+    res.json({
+      success: true,
+      data: {
+        consumers: groupByHour(consumerLogins),
+        serviceProviders: groupByHour(spLogins),
+      },
+    });
+  } catch (error) {
+    console.error('Error fetching peak usage:', error);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// GET /api/admin/analytics/skill-distribution — providers by skill
+router.get('/analytics/skill-distribution', async (req: Request, res: Response) => {
+  try {
+    const prisma = prismaService.getPrismaClient();
+
+    const skills = await prisma.serviceProvider.groupBy({
+      by: ['skillset'],
+      _count: { id: true },
+      orderBy: { _count: { id: 'desc' } },
+    });
+
+    const data = skills.map((s) => ({
+      skill: s.skillset,
+      count: s._count.id,
+    }));
+
+    logAdminAction('admin.analytics_skill_distribution', req);
+    res.json({ success: true, data });
+  } catch (error) {
+    console.error('Error fetching skill distribution:', error);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// GET /api/admin/analytics/user-distribution — users by city
+router.get('/analytics/user-distribution', async (req: Request, res: Response) => {
+  try {
+    const prisma = prismaService.getPrismaClient();
+
+    // Consumers by city
+    const consumersByCity = await prisma.consumer.groupBy({
+      by: ['city'],
+      _count: { id: true },
+      orderBy: { _count: { id: 'desc' } },
+    });
+
+    // Service Providers by city
+    const spByCity = await prisma.serviceProvider.groupBy({
+      by: ['city'],
+      _count: { id: true },
+      orderBy: { _count: { id: 'desc' } },
+    });
+
+    logAdminAction('admin.analytics_user_distribution', req);
+    res.json({
+      success: true,
+      data: {
+        consumers: consumersByCity.map((c) => ({ city: c.city, count: c._count.id })),
+        serviceProviders: spByCity.map((sp) => ({ city: sp.city, count: sp._count.id })),
+      },
+    });
+  } catch (error) {
+    console.error('Error fetching user distribution:', error);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// GET /api/admin/analytics/growth-trends — new users per day (last 30 days)
+router.get('/analytics/growth-trends', async (req: Request, res: Response) => {
+  try {
+    const prisma = prismaService.getPrismaClient();
+    const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+
+    // New consumers
+    const newConsumers = await prisma.consumer.findMany({
+      where: { createdAt: { gte: thirtyDaysAgo } },
+      select: { createdAt: true },
+    });
+
+    // New service providers
+    const newSP = await prisma.serviceProvider.findMany({
+      where: { createdAt: { gte: thirtyDaysAgo } },
+      select: { createdAt: true },
+    });
+
+    // Group by date
+    const groupByDate = (users: any[]) => {
+      const grouped: { [key: string]: number } = {};
+      users.forEach((user) => {
+        const date = user.createdAt.toISOString().split('T')[0];
+        grouped[date] = (grouped[date] || 0) + 1;
+      });
+      return Object.entries(grouped)
+        .sort(([dateA], [dateB]) => dateA.localeCompare(dateB))
+        .map(([date, count]) => ({ date, count }));
+    };
+
+    logAdminAction('admin.analytics_growth_trends', req);
+    res.json({
+      success: true,
+      data: {
+        consumers: groupByDate(newConsumers),
+        serviceProviders: groupByDate(newSP),
+      },
+    });
+  } catch (error) {
+    console.error('Error fetching growth trends:', error);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// GET /api/admin/analytics/error-tracking — failed logins, locked accounts, OTP failures
+router.get('/analytics/error-tracking', async (req: Request, res: Response) => {
+  try {
+    const prisma = prismaService.getPrismaClient();
+    const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+
+    // Count users with failed login attempts
+    const consumersWithFailedLogins = await prisma.consumer.count({
+      where: { failedLoginAttempts: { gt: 0 } },
+    });
+
+    const spWithFailedLogins = await prisma.serviceProvider.count({
+      where: { failedLoginAttempts: { gt: 0 } },
+    });
+
+    // Count currently locked accounts
+    const lockedConsumers = await prisma.consumer.count({
+      where: { lockedUntil: { gt: new Date() } },
+    });
+
+    const lockedSP = await prisma.serviceProvider.count({
+      where: { lockedUntil: { gt: new Date() } },
+    });
+
+    // Count failed OTP attempts (recent)
+    const failedOtpAttempts = await prisma.otpCode.count({
+      where: { createdAt: { gte: sevenDaysAgo }, attempts: { gt: 0 } },
+    });
+
+    logAdminAction('admin.analytics_error_tracking', req);
+    res.json({
+      success: true,
+      data: {
+        failedLogins: {
+          consumers: consumersWithFailedLogins,
+          serviceProviders: spWithFailedLogins,
+        },
+        lockedAccounts: {
+          consumers: lockedConsumers,
+          serviceProviders: lockedSP,
+        },
+        failedOtpAttempts: failedOtpAttempts,
+      },
+    });
+  } catch (error) {
+    console.error('Error fetching error tracking:', error);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// GET /api/admin/analytics/file-uploads — CNIC and profile image upload stats
+router.get('/analytics/file-uploads', async (req: Request, res: Response) => {
+  try {
+    const prisma = prismaService.getPrismaClient();
+
+    // Count providers with CNIC uploads
+    const [cnicFrontUploads, cnicBackUploads, profilePicUploads] = await Promise.all([
+      prisma.serviceProvider.count({ where: { cnicFrontPath: { not: null } } }),
+      prisma.serviceProvider.count({ where: { cnicBackPath: { not: null } } }),
+      prisma.serviceProvider.count({ where: { profilePicPath: { not: null } } }),
+    ]);
+
+    // Count physical files in directory
+    let physicalFileCount = 0;
+    try {
+      if (fs.existsSync(uploadsCnicRoot)) {
+        physicalFileCount = fs.readdirSync(uploadsCnicRoot).length;
+      }
+    } catch (err) {
+      console.warn('Could not read uploads directory:', err);
+    }
+
+    logAdminAction('admin.analytics_file_uploads', req);
+    res.json({
+      success: true,
+      data: {
+        cnicFrontPath: cnicFrontUploads,
+        cnicBackPath: cnicBackUploads,
+        profilePicPath: profilePicUploads,
+        totalPhysicalFiles: physicalFileCount,
+      },
+    });
+  } catch (error) {
+    console.error('Error fetching file upload stats:', error);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
 // POST /api/admin/conversations/seed - create sample conversation + messages for testing
 // NOTE: this route is DEV/QA only. It will only be registered when
 // the environment variable ENABLE_DEV_SEED is set to 'true' and
