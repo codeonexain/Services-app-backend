@@ -5,10 +5,13 @@ on:
     branches:
       - main
 
+run-name: Deploy to Production (${{ github.sha }})
+
 jobs:
-  deploy:
+  deploy-prod:
+    name: Deploy to Production
     runs-on: ubuntu-latest
-    
+
     steps:
       - name: Deploy to server
         uses: appleboy/ssh-action@v1.0.3

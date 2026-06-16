@@ -4,7 +4,6 @@
   "main": "dist/index.prod.js",
   "scripts": {
     "start": "node dist/index.prod.js",
-    "start:dev": "ts-node-dev --respawn --transpile-only src/index.ts",
     "dev": "ts-node-dev --respawn --transpile-only src/index.ts",
     "build": "tsc",
     "build:prod": "tsc && npm run clean",
@@ -16,7 +15,11 @@
     "db:generate": "npx prisma generate",
     "db:studio": "npx prisma studio",
     "db:deploy": "npx prisma migrate deploy",
-    "render:build": "npm install && npm run build && npx prisma generate && npx prisma migrate deploy"
+    "render:build": "npm install && npm run build && npx prisma generate",
+    "db:seed": "ts-node-dev --transpile-only prisma/seed.ts"
+  },
+  "prisma": {
+    "seed": "ts-node-dev --transpile-only prisma/seed.ts"
   },
   "keywords": [
     "service-provider",
@@ -42,12 +45,10 @@
     "express-rate-limit": "^7.1.5",
     "firebase-admin": "^13.5.0",
     "helmet": "^7.1.0",
-    "jsonwebtoken": "^9.0.3",
     "multer": "^2.0.2",
     "node-cron": "^4.2.1",
     "reflect-metadata": "^0.2.2",
     "swagger-ui-express": "^5.0.1",
-    "tesseract.js": "^7.0.0",
     "typeorm": "^0.3.26",
     "wait-on": "^8.0.4"
   },
@@ -55,7 +56,6 @@
     "@types/bcrypt": "^6.0.0",
     "@types/compression": "^1.7.5",
     "@types/express": "^5.0.3",
-    "@types/jsonwebtoken": "^9.0.10",
     "@types/multer": "^2.0.0",
     "@types/node": "^24.2.1",
     "@types/swagger-ui-express": "^4.1.8",

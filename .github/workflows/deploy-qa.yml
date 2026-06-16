@@ -1,0 +1,54 @@
+name: Deploy to QA
+
+on:
+  push:
+    branches:
+      - '**'
+      - '!main'
+
+run-name: Deploy to QA — ${{ github.ref_name }} (${{ github.sha }})
+
+jobs:
+  deploy-qa:
+    name: Deploy to QA
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Deploy branch to QA server
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.QA_SERVER_HOST }}
+          username: ${{ secrets.QA_SERVER_USER }}
+          key: ${{ secrets.QA_SSH_PRIVATE_KEY }}
+          port: ${{ secrets.QA_SERVER_PORT || 22 }}
+          script: |
+            set -e
+            BRANCH="${{ github.ref_name }}"
+            cd "${{ secrets.QA_DEPLOY_PATH || '/root/hojaega/hojaega-backend' }}" || exit 1
+            git fetch origin "$BRANCH"
+            if git show-ref --verify --quiet "refs/heads/$BRANCH"; then
+              git checkout "$BRANCH"
+              git pull --ff-only origin "$BRANCH"
+            else
+              git checkout -b "$BRANCH" "origin/$BRANCH"
+            fi
+            if [ ! -f .env.qa ]; then
+              echo "ERROR: .env.qa is missing on the QA server."
+              echo "Restore it from backup (see .env.qa.example), then redeploy."
+              exit 1
+            fi
+            docker compose --env-file .env.qa -f docker-compose.qa.yml build backend-qa
+            docker compose --env-file .env.qa -f docker-compose.qa.yml up -d db-qa backend-qa
+            for i in $(seq 1 30); do
+              if docker exec backend-qa curl -sf http://localhost:4000/health >/dev/null 2>&1; then
+                echo "QA health check passed"
+                break
+              fi
+              if [ "$i" -eq 30 ]; then
+                echo "QA health check failed"
+                docker logs backend-qa --tail 50
+                exit 1
+              fi
+              sleep 2
+            done
+            docker image prune -f
