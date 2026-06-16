@@ -8,7 +8,15 @@ export type AdminAuditAction =
   | 'admin.view_service_provider'
   | 'admin.list_uploads'
   | 'admin.view_upload_file'
-  | 'admin.list_conversations';
+  | 'admin.list_conversations'
+  | 'admin.analytics_login_trends'
+  | 'admin.analytics_last_seen'
+  | 'admin.analytics_peak_usage'
+  | 'admin.analytics_skill_distribution'
+  | 'admin.analytics_user_distribution'
+  | 'admin.analytics_growth_trends'
+  | 'admin.analytics_error_tracking'
+  | 'admin.analytics_file_uploads';
 
 export function logAdminAction(
   action: AdminAuditAction,
