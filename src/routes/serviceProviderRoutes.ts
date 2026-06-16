@@ -11,6 +11,8 @@ import fs from 'fs';
 // SMS helper service (TextBee wrapper)
 import { SmsService } from '../sms/sms.module';
 import { assertRegistrationOtpVerified } from '../services/registrationOtp.service';
+import { PAKISTAN_CITIES, mergeCityLists } from '../constants/pakistanCities';
+import { SERVICE_PROVIDER_SKILLS } from '../constants/serviceProviderSkills';
 import { sanitizeServiceProvider } from '../utils/sanitizeResponse';
 import { isProductionEnv } from '../utils/env';
 import { signAccessToken } from '../utils/jwt';
@@ -1027,32 +1029,51 @@ router.get('/sp-stats', async (req: Request, res: Response) => {
   }
 });
 
-// Cities API endpoint - returns unique cities where service providers are available
+// Cities API — canonical Pakistan list merged with cities used by active providers
 router.get('/cities', async (req: Request, res: Response) => {
   try {
-    // Get unique cities from active service providers
     const cities = await prismaService.getPrismaClient().serviceProvider.findMany({
       where: { isActive: true },
       select: { city: true },
       distinct: ['city'],
-      orderBy: { city: 'asc' }
+      orderBy: { city: 'asc' },
     });
-    
-    // Extract city names from the result
-    const cityList = cities.map(item => item.city);
-    
+
+    const dbCities = cities.map((item) => item.city);
+    const cityList = mergeCityLists([...PAKISTAN_CITIES], dbCities);
+
     res.json({
       success: true,
       data: cityList,
       count: cityList.length,
-      message: 'Cities list retrieved successfully'
+      message: 'Cities list retrieved successfully',
     });
   } catch (error) {
     console.error('Error fetching cities:', error);
     res.status(500).json({
       success: false,
       message: 'Internal server error',
-      error: error instanceof Error ? error.message : 'Unknown error'
+      error: error instanceof Error ? error.message : 'Unknown error',
+    });
+  }
+});
+
+// Service provider skills list for registration and profile updates
+router.get('/sp-skills', async (_req: Request, res: Response) => {
+  try {
+    const skills = [...SERVICE_PROVIDER_SKILLS];
+    res.json({
+      success: true,
+      data: skills,
+      count: skills.length,
+      message: 'Service provider skills retrieved successfully',
+    });
+  } catch (error) {
+    console.error('Error fetching service provider skills:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Internal server error',
+      error: error instanceof Error ? error.message : 'Unknown error',
     });
   }
 });
