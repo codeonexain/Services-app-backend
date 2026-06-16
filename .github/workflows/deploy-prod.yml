@@ -1,0 +1,47 @@
+name: Deploy to Production
+
+on:
+  push:
+    branches:
+      - main
+
+run-name: Deploy to Production (${{ github.sha }})
+
+jobs:
+  deploy-prod:
+    name: Deploy to Production
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Deploy to server
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          username: ${{ secrets.SERVER_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          port: ${{ secrets.SERVER_PORT || 22 }}
+          script: |
+            set -e
+            cd /root/hojaega/hojaega-backend || exit 1
+            git pull origin main
+            if [ ! -f .env.prod ]; then
+              echo "ERROR: .env.prod is missing on the server."
+              echo "Restore it from backup (see .env.prod.example), then redeploy."
+              exit 1
+            fi
+            docker compose --env-file .env.prod -f docker-compose.prod.yml build backend migrate
+            docker compose --env-file .env.prod -f docker-compose.prod.yml run --rm migrate
+            docker compose --env-file .env.prod -f docker-compose.prod.yml up -d
+            for i in $(seq 1 30); do
+              if docker exec hojaega-backend curl -sf http://localhost:3000/health >/dev/null 2>&1; then
+                echo "Health check passed"
+                break
+              fi
+              if [ "$i" -eq 30 ]; then
+                echo "Health check failed"
+                docker logs hojaega-backend --tail 50
+                exit 1
+              fi
+              sleep 2
+            done
+            docker image prune -f
