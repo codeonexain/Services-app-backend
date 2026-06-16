@@ -179,6 +179,36 @@ src/
 
 ## 🚀 Deployment
 
+### CI/CD Branch Strategy
+
+- Any push to a non-`main` branch auto-deploys that branch to QA.
+- Any push to `main` auto-deploys to production.
+- This allows feature branch validation on QA and keeps production release tied to merges into `main`.
+
+### Required GitHub Secrets
+
+Production deploy secrets:
+
+- `SERVER_HOST`
+- `SERVER_USER`
+- `SSH_PRIVATE_KEY`
+- `SERVER_PORT` (optional, defaults to `22`)
+
+QA deploy secrets:
+
+- `QA_SERVER_HOST`
+- `QA_SERVER_USER`
+- `QA_SSH_PRIVATE_KEY`
+- `QA_SERVER_PORT` (optional, defaults to `22`)
+- `QA_DEPLOY_PATH` (optional, defaults to `/root/hojaega/hojaega-backend`)
+
+### Server Files Expected
+
+- Production: `.env.prod`, `docker-compose.prod.yml`
+- QA: `.env.qa`, `docker-compose.qa.yml`
+
+Use `.env.prod.example` and `.env.qa.example` as templates for non-secret defaults.
+
 ### Production Build
 ```bash
 npm run build:prod
