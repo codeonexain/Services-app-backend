@@ -42,6 +42,6 @@ volumes:
 
 networks:
   hojaega_net:
+    external: true
   proxy:
     external: true
-    driver: bridge
