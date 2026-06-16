@@ -20,7 +20,21 @@ jobs:
           script: |
             set -e
             cd /root/hojaega/hojaega-backend || exit 1
-            git pull origin main
+            STASHED=0
+            if ! git diff --quiet 2>/dev/null || ! git diff --cached --quiet 2>/dev/null || [ -n "$(git ls-files --others --exclude-standard)" ]; then
+              echo "Stashing uncommitted server changes before pull..."
+              git stash push -u -m "deploy-auto-stash-$(date +%s)"
+              STASHED=1
+            fi
+            git pull origin main --no-rebase
+            if [ "$STASHED" -eq 1 ]; then
+              echo "Restoring stashed server changes..."
+              git stash pop || {
+                echo "ERROR: Stashed server changes conflict with pulled code."
+                echo "Resolve on server: git stash list && git stash show -p stash@{0}"
+                exit 1
+              }
+            fi
             if [ ! -f .env.prod ]; then
               echo "ERROR: .env.prod is missing on the server."
               echo "Restore it from backup (see .env.prod.example), then redeploy."
