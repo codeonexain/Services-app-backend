@@ -19,34 +19,6 @@ const LEGACY_SIGN_IN_PURPOSES: OtpPurpose[] = [
   OtpPurpose.CONSUMER_SIGNIN,
 ];
 
-/** Temporary registration bypass — remove when real SMS OTP is enforced. */
-const REGISTRATION_BYPASS_OTP = '1234';
-
-async function acceptRegistrationBypassOtp(
-  canonicalContactNo: string,
-  record: { id: number; attempts: number } | null,
-): Promise<void> {
-  if (record) {
-    await prisma.otpCode.update({
-      where: { id: record.id },
-      data: { consumedAt: new Date(), attempts: record.attempts + 1 },
-    });
-    return;
-  }
-
-  const codeHash = await hashCode(REGISTRATION_BYPASS_OTP);
-  await prisma.otpCode.create({
-    data: {
-      contactNo: canonicalContactNo,
-      purpose: OtpPurpose.GENERIC,
-      codeHash,
-      expiresAt: new Date(Date.now() + 300_000),
-      consumedAt: new Date(),
-      attempts: 0,
-    },
-  });
-}
-
 function generateNumericOtp(length: number): string {
   const digits = '0123456789';
   let otp = '';
@@ -236,11 +208,6 @@ router.post('/otp/verify', otpVerifyLimiter, async (req: Request, res: Response)
       },
       orderBy: { createdAt: 'desc' },
     });
-
-    if (purpose === OtpPurpose.GENERIC && String(code) === REGISTRATION_BYPASS_OTP) {
-      await acceptRegistrationBypassOtp(canonicalContactNo, record);
-      return res.json({ success: true, message: 'OTP verified' });
-    }
 
     if (!record) {
       return res.status(404).json({ success: false, message: 'No active OTP found' });
