@@ -29,6 +29,26 @@ function generateNumericOtp(length: number): string {
   return otp;
 }
 
+/**
+ * Reviewer test-account bypass for app-store review (Google Play / Apple).
+ * When REVIEWER_TEST_PHONE + REVIEWER_TEST_OTP are set, OTP requests for that
+ * one number use the fixed code and skip sending an SMS. Verification is
+ * unchanged: the fixed code is stored (hashed) and checked via the normal path.
+ *
+ * Leave the env vars unset to disable entirely. Only enable while an app-store
+ * review is in progress; remove/rotate afterwards. The number must still have a
+ * real registered account for SIGN_IN to succeed.
+ */
+function reviewerOtpFor(canonicalContactNo: string): string | null {
+  const testPhoneRaw = process.env.REVIEWER_TEST_PHONE;
+  const testOtp = process.env.REVIEWER_TEST_OTP;
+  if (!testPhoneRaw || !testOtp) {
+    return null;
+  }
+  const testCanonical = toCanonicalContactNo(testPhoneRaw);
+  return canonicalContactNo === testCanonical ? testOtp : null;
+}
+
 async function hashCode(code: string): Promise<string> {
   const saltRounds = 10;
   return bcrypt.hash(code, saltRounds);
@@ -122,7 +142,10 @@ router.post('/otp/request', otpRequestLimiter, async (req: Request, res: Respons
       },
     });
 
-    const code = generateNumericOtp(safeLength);
+    // Reviewer bypass: use the fixed code for the designated test number.
+    const reviewerCode = reviewerOtpFor(canonicalContactNo);
+    const isReviewer = reviewerCode !== null;
+    const code = reviewerCode ?? generateNumericOtp(safeLength);
     const codeHash = await hashCode(code);
     const expiresAt = new Date(Date.now() + safeTtl * 1000);
 
@@ -135,20 +158,23 @@ router.post('/otp/request', otpRequestLimiter, async (req: Request, res: Respons
       },
     });
 
-    const DEVICE_ID = process.env.TEXTBEE_DEVICE_ID;
-    const API_KEY = process.env.TEXTBEE_API_KEY;
     let smsSent = false;
     let smsError = null;
-    try {
-      const url = `https://api.textbee.dev/api/v1/gateway/devices/${DEVICE_ID}/send-sms`;
-      await axios.post(
-        url,
-        { recipients: [canonicalContactNo], message: `Your OTP code is: ${code}` },
-        { headers: { 'x-api-key': API_KEY } },
-      );
-      smsSent = true;
-    } catch (err) {
-      smsError = err instanceof Error ? err.message : 'Unknown error';
+    // Skip the SMS gateway entirely for the reviewer test number.
+    if (!isReviewer) {
+      const DEVICE_ID = process.env.TEXTBEE_DEVICE_ID;
+      const API_KEY = process.env.TEXTBEE_API_KEY;
+      try {
+        const url = `https://api.textbee.dev/api/v1/gateway/devices/${DEVICE_ID}/send-sms`;
+        await axios.post(
+          url,
+          { recipients: [canonicalContactNo], message: `Your OTP code is: ${code}` },
+          { headers: { 'x-api-key': API_KEY } },
+        );
+        smsSent = true;
+      } catch (err) {
+        smsError = err instanceof Error ? err.message : 'Unknown error';
+      }
     }
 
     const isDev = process.env.NODE_ENV === 'development';
