@@ -17,6 +17,7 @@ import { SocketService } from './services/socket.service';
 import { MessagingService } from './services/messaging.service';
 import { NotificationService } from './services/notification.service';
 import adminRoutes from './routes/adminRoutes';
+import { reportRoutes } from './routes/reportRoutes';
 import { validateAdminKeyConfig } from './middleware/adminAuth';
 import { validateJwtConfig } from './utils/jwt';
 
@@ -96,6 +97,7 @@ app.use('/api/reviews', reviewRoutes);
 app.use('/api', conversationRoutes);
 app.use('/api', notificationRoutes);
 app.use('/sms', smsRoutes);
+app.use('/api', reportRoutes);
 
 
 app.get('/health', (req: Request, res: Response) => {

@@ -215,6 +215,64 @@ router.get('/conversations', async (req: Request, res: Response) => {
   }
 });
 
+// GET /api/admin/reports — paginated list of user-submitted reports
+router.get('/reports', async (req: Request, res: Response) => {
+  try {
+    const page = parseInt((req.query.page as string) || '1');
+    const perPage = parseInt((req.query.perPage as string) || '20');
+    const skip = (page - 1) * perPage;
+    const prisma = prismaService.getPrismaClient();
+
+    const reports = await prisma.report.findMany({
+      orderBy: { createdAt: 'desc' },
+      take: perPage,
+      skip,
+    });
+
+    const total = await prisma.report.count();
+
+    // Resolve reporter/reported display names from the correct table by type.
+    const nameFor = async (userType: string, userId: number): Promise<string | null> => {
+      if (userType === 'consumer') {
+        const c = await prisma.consumer.findUnique({ where: { id: userId }, select: { name: true } });
+        return c?.name ?? null;
+      }
+      if (userType === 'service_provider') {
+        const sp = await prisma.serviceProvider.findUnique({ where: { id: userId }, select: { name: true } });
+        return sp?.name ?? null;
+      }
+      return null;
+    };
+
+    const items = await Promise.all(
+      reports.map(async (r) => {
+        const [reporterName, reportedName] = await Promise.all([
+          nameFor(r.reporterType, r.reporterId),
+          nameFor(r.reportedType, r.reportedId),
+        ]);
+        return {
+          id: r.id,
+          reporter: { id: r.reporterId, type: r.reporterType, name: reporterName },
+          reported: { id: r.reportedId, type: r.reportedType, name: reportedName },
+          conversationId: r.conversationId,
+          messageId: r.messageId,
+          reason: r.reason,
+          note: r.note,
+          status: r.status,
+          createdAt: r.createdAt,
+          reviewedAt: r.reviewedAt,
+        };
+      }),
+    );
+
+    logAdminAction('admin.list_reports', req, { page, perPage, total });
+    return res.json({ success: true, data: items, total, page, perPage });
+  } catch (error) {
+    console.error('Error fetching admin reports:', error);
+    return res.status(500).json({ success: false, error: 'Internal server error' });
+  }
+});
+
 // ==================== ANALYTICS ENDPOINTS ====================
 
 // GET /api/admin/analytics/login-trends — login activity for last 7 days

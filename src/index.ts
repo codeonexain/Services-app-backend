@@ -16,6 +16,7 @@ import { setupSwagger } from './swagger';
 import reviewRoutes from './routes/reviewRoutes';
 import smsRoutes from './routes/smsRoutes';
 import adminRoutes from './routes/adminRoutes';
+import { reportRoutes } from './routes/reportRoutes';
 import { validateAdminKeyConfig } from './middleware/adminAuth';
 import { validateJwtConfig } from './utils/jwt';
 import { applyCors, applySecurityMiddleware } from './middleware/security';
@@ -54,6 +55,7 @@ app.use('/api', otpRoutes);
 app.use('/api', notificationRoutes);
 app.use('/sms', smsRoutes);
 app.use('/api/reviews', reviewRoutes);
+app.use('/api', reportRoutes);
 
 app.get('/health', (req: Request, res: Response) => {
   res.json({

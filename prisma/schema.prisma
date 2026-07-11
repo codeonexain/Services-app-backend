@@ -136,6 +136,41 @@ model MessageHidden {
   @@map("message_hidden")
 }
 
+// User-submitted report of another user / conversation / message (UGC safety).
+// Reporter and reported are stored as (id, type) pairs because Consumer and
+// ServiceProvider ids are independent sequences and can overlap.
+model Report {
+  id             Int          @id @default(autoincrement())
+  reporterId     Int
+  reporterType   String
+  reportedId     Int
+  reportedType   String
+  conversationId Int?
+  messageId      Int?
+  reason         ReportReason
+  note           String?
+  status         ReportStatus @default(PENDING)
+  createdAt      DateTime     @default(now())
+  reviewedAt     DateTime?
+
+  @@index([reportedId, reportedType])
+  @@index([status, createdAt])
+  @@map("reports")
+}
+
+// One user blocking another. Idempotent via the unique key.
+model UserBlock {
+  id          Int      @id @default(autoincrement())
+  blockerId   Int
+  blockerType String
+  blockedId   Int
+  blockedType String
+  createdAt   DateTime @default(now())
+
+  @@unique([blockerId, blockerType, blockedId, blockedType])
+  @@map("user_blocks")
+}
+
 model Notification {
   id            Int                @id @default(autoincrement())
   recipientId   Int
@@ -193,4 +228,18 @@ enum NotificationStatus {
   UNREAD
   READ
   ARCHIVED
+}
+
+enum ReportReason {
+  SPAM
+  HARASSMENT
+  INAPPROPRIATE
+  OTHER
+}
+
+enum ReportStatus {
+  PENDING
+  REVIEWED
+  ACTIONED
+  DISMISSED
 }
