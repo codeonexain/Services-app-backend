@@ -9,6 +9,7 @@ export type AdminAuditAction =
   | 'admin.list_uploads'
   | 'admin.view_upload_file'
   | 'admin.list_conversations'
+  | 'admin.list_reports'
   | 'admin.analytics_login_trends'
   | 'admin.analytics_last_seen'
   | 'admin.analytics_peak_usage'
