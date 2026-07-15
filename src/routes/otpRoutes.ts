@@ -54,6 +54,12 @@ async function hashCode(code: string): Promise<string> {
   return bcrypt.hash(code, saltRounds);
 }
 
+// TEMPORARY: logs the plaintext OTP so it can be read from server logs while
+// the app is in its testing phase. Will be removed later.
+function logOtpForTesting(contactNo: string, purpose: OtpPurpose, code: string): void {
+  console.log(`[OTP-TESTING] ${purpose} ${contactNo} -> ${code}`);
+}
+
 async function accountExistsForContact(contactNo: string): Promise<boolean> {
   const where = contactNoWhereClause(contactNo);
   const [existingAccount, existingConsumer] = await Promise.all([
@@ -146,6 +152,7 @@ router.post('/otp/request', otpRequestLimiter, async (req: Request, res: Respons
     const reviewerCode = reviewerOtpFor(canonicalContactNo);
     const isReviewer = reviewerCode !== null;
     const code = reviewerCode ?? generateNumericOtp(safeLength);
+    logOtpForTesting(canonicalContactNo, purpose, code);
     const codeHash = await hashCode(code);
     const expiresAt = new Date(Date.now() + safeTtl * 1000);
 
@@ -309,6 +316,7 @@ router.post('/otp/pin-reset-request', otpRequestLimiter, async (req: Request, re
     });
 
     const code = generateNumericOtp(safeLength);
+    logOtpForTesting(canonicalContactNo, OtpPurpose.PIN_RESET, code);
     const codeHash = await hashCode(code);
     const expiresAt = new Date(Date.now() + safeTtl * 1000);
 

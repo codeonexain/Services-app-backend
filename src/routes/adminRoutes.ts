@@ -215,6 +215,51 @@ router.get('/conversations', async (req: Request, res: Response) => {
   }
 });
 
+// GET /api/admin/conversations/:id/messages — full message thread for one conversation.
+// Unlike the participant-gated /api/conversation endpoint, this is admin-only and returns
+// every message (no per-viewer hiddenFor / deletedForAll filtering) for moderation.
+router.get('/conversations/:id/messages', async (req: Request, res: Response) => {
+  try {
+    const conversationId = parseInt((req.params.id as string) || '', 10);
+    if (isNaN(conversationId)) {
+      return res.status(400).json({ success: false, error: 'Conversation ID must be a valid number' });
+    }
+
+    const conversation = await prismaService.getPrismaClient().conversation.findUnique({
+      where: { id: conversationId },
+      include: {
+        serviceProvider: { select: { id: true, name: true, city: true, skillset: true, profilePicPath: true } },
+        consumer: { select: { id: true, name: true, city: true } },
+      },
+    });
+    if (!conversation) {
+      return res.status(404).json({ success: false, error: 'Conversation not found' });
+    }
+
+    const limit = Math.min(parseInt((req.query.limit as string) || '100', 10) || 100, 200);
+    const messages = await prismaService.getPrismaClient().message.findMany({
+      where: { conversationId },
+      orderBy: { createdAt: 'desc' },
+      take: limit,
+      select: {
+        id: true,
+        conversationId: true,
+        senderId: true,
+        senderType: true,
+        content: true,
+        isRead: true,
+        createdAt: true,
+      },
+    });
+
+    logAdminAction('admin.view_conversation', req, { conversationId, count: messages.length });
+    return res.json({ success: true, conversation: { ...conversation, messages } });
+  } catch (error) {
+    console.error('Error fetching admin conversation messages:', error);
+    return res.status(500).json({ success: false, error: 'Internal server error' });
+  }
+});
+
 // GET /api/admin/reports — paginated list of user-submitted reports
 router.get('/reports', async (req: Request, res: Response) => {
   try {
