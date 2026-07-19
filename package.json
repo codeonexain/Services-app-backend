@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "main": "dist/index.prod.js",
   "scripts": {
+    "prepare": "git config core.hooksPath .githooks || true",
     "start": "node dist/index.prod.js",
     "dev": "ts-node-dev --respawn --transpile-only src/index.ts",
     "build": "tsc",

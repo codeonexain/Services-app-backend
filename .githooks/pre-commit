@@ -1,0 +1,25 @@
+#!/bin/sh
+#
+# Blocks committing directly on protected branches.
+# Bypass intentionally with:  git commit --no-verify
+#
+protected="main master"
+
+branch="$(git rev-parse --abbrev-ref HEAD)"
+
+for p in $protected; do
+  if [ "$branch" = "$p" ]; then
+    echo ""
+    echo "  ✋ Direct commits to '$branch' are blocked."
+    echo "     Create a feature branch and open a PR instead:"
+    echo ""
+    echo "       git switch -c my-feature"
+    echo "       git commit ..."
+    echo ""
+    echo "     (To override this guard once: git commit --no-verify)"
+    echo ""
+    exit 1
+  fi
+done
+
+exit 0

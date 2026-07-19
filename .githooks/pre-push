@@ -1,0 +1,25 @@
+#!/bin/sh
+#
+# Blocks pushing to protected branches on the remote.
+# Catches commits made with --no-verify too, since this runs at push time.
+# Bypass intentionally with:  git push --no-verify
+#
+protected="main master"
+
+while read local_ref local_sha remote_ref remote_sha; do
+  for p in $protected; do
+    if [ "$remote_ref" = "refs/heads/$p" ]; then
+      echo ""
+      echo "  ✋ Pushing directly to '$p' is blocked."
+      echo "     Push a feature branch and open a PR instead:"
+      echo ""
+      echo "       git push origin HEAD:my-feature"
+      echo ""
+      echo "     (To override this guard once: git push --no-verify)"
+      echo ""
+      exit 1
+    fi
+  done
+done
+
+exit 0
