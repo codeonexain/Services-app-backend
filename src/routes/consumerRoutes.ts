@@ -5,7 +5,7 @@ import { CreateConsumerDto } from '../entities/Consumer';
 import { validateForgotPassword } from '../middleware/validation';
 import { assertRegistrationOtpVerified } from '../services/registrationOtp.service';
 import { sanitizeConsumer } from '../utils/sanitizeResponse';
-import { signAccessToken } from '../utils/jwt';
+import { signAccessToken, signRefreshToken } from '../utils/jwt';
 import { requireAuth, requireSelfParam, requireUserType } from '../middleware/auth';
 import {
   buildLockoutResponse,
@@ -198,16 +198,19 @@ router.post('/consumer-signin', signInLimiter, async (req, res) => {
       },
     });
 
-    const token = signAccessToken({
+    const tokenClaims = {
       sub: consumer.id,
-      type: 'consumer',
+      type: 'consumer' as const,
       contactNo: consumer.contactNo,
-    });
+    };
+    const token = signAccessToken(tokenClaims);
+    const refreshToken = signRefreshToken(tokenClaims);
 
     res.json({
       success: true,
       message: 'Consumer signed in successfully',
       token,
+      refreshToken,
       data: sanitizeConsumer({
         id: consumer.id,
         name: consumer.name,

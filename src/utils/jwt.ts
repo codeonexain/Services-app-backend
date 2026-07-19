@@ -10,7 +10,12 @@ export interface AuthTokenPayload {
 }
 
 const DEFAULT_EXPIRY = '24h';
+const REFRESH_EXPIRY = '60d';
 const MAX_AGE_SECONDS = 24 * 60 * 60;
+
+/// Token scope claim. Access tokens are short-lived and sent on every request;
+/// refresh tokens are long-lived and only accepted by POST /api/auth/refresh.
+type TokenScope = 'access' | 'refresh';
 
 function getJwtSecret(): string {
   const secret = process.env.JWT_SECRET;
@@ -30,16 +35,24 @@ export function validateJwtConfig(): void {
 }
 
 export function signAccessToken(payload: AuthTokenPayload): string {
-  return jwt.sign(payload, getJwtSecret(), { expiresIn: DEFAULT_EXPIRY });
+  return jwt.sign({ ...payload, scope: 'access' }, getJwtSecret(), { expiresIn: DEFAULT_EXPIRY });
 }
 
-export function verifyAccessToken(token: string): AuthTokenPayload {
+export function signRefreshToken(payload: AuthTokenPayload): string {
+  return jwt.sign({ ...payload, scope: 'refresh' }, getJwtSecret(), { expiresIn: REFRESH_EXPIRY });
+}
+
+/// Verifies the signature/expiry and validates the required claims. Returns the
+/// payload plus its scope so callers can enforce access-vs-refresh separation.
+function decodeToken(token: string): AuthTokenPayload & { scope: TokenScope | undefined } {
   const decoded = jwt.verify(token, getJwtSecret());
   if (typeof decoded === 'string' || !decoded || typeof decoded !== 'object') {
     throw new jwt.JsonWebTokenError('Invalid token payload');
   }
 
-  const { sub, type, contactNo } = decoded as unknown as AuthTokenPayload;
+  const { sub, type, contactNo, scope } = decoded as unknown as AuthTokenPayload & {
+    scope?: TokenScope;
+  };
   if (!sub || !type || !contactNo) {
     throw new jwt.JsonWebTokenError('Invalid token payload');
   }
@@ -47,7 +60,25 @@ export function verifyAccessToken(token: string): AuthTokenPayload {
     throw new jwt.JsonWebTokenError('Invalid user type in token');
   }
 
-  return { sub: Number(sub), type, contactNo: String(contactNo) };
+  return { sub: Number(sub), type, contactNo: String(contactNo), scope };
+}
+
+export function verifyAccessToken(token: string): AuthTokenPayload {
+  const { sub, type, contactNo, scope } = decodeToken(token);
+  // Reject refresh tokens presented as access tokens. Tokens issued before the
+  // refresh feature carry no scope claim and remain valid as access tokens.
+  if (scope === 'refresh') {
+    throw new jwt.JsonWebTokenError('Refresh token cannot be used for authentication');
+  }
+  return { sub, type, contactNo };
+}
+
+export function verifyRefreshToken(token: string): AuthTokenPayload {
+  const { sub, type, contactNo, scope } = decodeToken(token);
+  if (scope !== 'refresh') {
+    throw new jwt.JsonWebTokenError('Not a refresh token');
+  }
+  return { sub, type, contactNo };
 }
 
 export { MAX_AGE_SECONDS };
