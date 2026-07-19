@@ -6,6 +6,7 @@ import path from 'path';
 import { serviceProviderRoutes } from './routes/serviceProviderRoutes';
 import { otpRoutes } from './routes/otpRoutes';
 import consumerRoutes from './routes/consumerRoutes';
+import authRoutes from './routes/authRoutes';
 import { conversationRoutes, initializeConversationServices } from './routes/conversationRoutes';
 import { notificationRoutes, initializeNotificationServices } from './routes/notificationRoutes';
 import { prismaService } from './services/prisma.service';
@@ -47,6 +48,7 @@ app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 setupSwagger(app);
 
 app.use('/api/admin', adminRoutes);
+app.use('/api', authRoutes);
 app.use('/api', conversationRoutes);
 app.use('/api', globalApiLimiter);
 app.use('/api', serviceProviderRoutes);

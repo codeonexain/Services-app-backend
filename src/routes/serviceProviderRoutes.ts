@@ -15,7 +15,7 @@ import { PAKISTAN_CITIES, mergeCityLists } from '../constants/pakistanCities';
 import { SERVICE_PROVIDER_SKILLS } from '../constants/serviceProviderSkills';
 import { sanitizeServiceProvider } from '../utils/sanitizeResponse';
 import { isProductionEnv } from '../utils/env';
-import { signAccessToken } from '../utils/jwt';
+import { signAccessToken, signRefreshToken } from '../utils/jwt';
 import { requireAuth, requireSelfParam, requireUserType } from '../middleware/auth';
 import {
   buildLockoutResponse,
@@ -1141,16 +1141,19 @@ router.post('/sp-signin', signInLimiter, async (req: Request, res: Response) => 
       },
     });
 
-    const token = signAccessToken({
+    const tokenClaims = {
       sub: serviceProvider.id,
-      type: 'service_provider',
+      type: 'service_provider' as const,
       contactNo: serviceProvider.contactNo,
-    });
+    };
+    const token = signAccessToken(tokenClaims);
+    const refreshToken = signRefreshToken(tokenClaims);
 
     res.json({
       success: true,
       message: 'Service provider signed in successfully',
       token,
+      refreshToken,
       data: sanitizeServiceProvider({
         ...serviceProvider,
         fcmToken: fcmToken || serviceProvider.fcmToken,

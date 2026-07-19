@@ -5,6 +5,7 @@ import { Request, Response, NextFunction } from 'express';
 import { serviceProviderRoutes } from './routes/serviceProviderRoutes';
 import { otpRoutes } from './routes/otpRoutes';
 import consumerRoutes from './routes/consumerRoutes';
+import authRoutes from './routes/authRoutes';
 import { prismaService } from './services/prisma.service';
 import { setupSwagger } from './swagger';
 import path from 'path';
@@ -90,6 +91,7 @@ app.use(express.static(path.join(__dirname, '../public')));
 // Uploaded files served via GET /api/admin/uploads/file/:filename (admin auth required)
 
 app.use('/api/admin', adminRoutes);
+app.use('/api', authRoutes);
 app.use('/api', serviceProviderRoutes);
 app.use('/api', consumerRoutes);
 app.use('/api', otpRoutes);
