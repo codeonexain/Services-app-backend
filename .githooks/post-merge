@@ -1,0 +1,15 @@
+#!/bin/sh
+#
+# After a merge/pull, auto-install deps if the lockfile changed.
+# Runs only once someone has activated hooks via `npm install` (prepare script).
+#
+changed="$(git diff-tree -r --name-only --no-commit-id ORIG_HEAD HEAD 2>/dev/null)"
+
+echo "$changed" | grep -q "package-lock.json" && {
+  echo ""
+  echo "  📦 package-lock.json changed — running 'npm install'..."
+  echo ""
+  npm install
+}
+
+exit 0
