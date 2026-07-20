@@ -2,6 +2,7 @@ import express from 'express';
 import { prismaService } from '../services/prisma.service';
 import { signAccessToken, signRefreshToken, verifyRefreshToken } from '../utils/jwt';
 import { refreshLimiter } from '../middleware/rateLimiters';
+import { requireAuth } from '../middleware/auth';
 import { isAccountLocked } from '../utils/accountLockout';
 import { logError } from '../utils/logger';
 
@@ -76,6 +77,54 @@ router.post('/auth/refresh', refreshLimiter, async (req, res) => {
       success: false,
       error: 'Internal server error',
       message: 'Failed to refresh token. Please try again later.',
+    });
+  }
+});
+
+/**
+ * Update the FCM token for the currently authenticated user.
+ *
+ * The token is only otherwise captured at sign-up/sign-in, which leaves two
+ * gaps: it can be null right after install (before the OS grants notification
+ * permission), and Firebase rotates it over the app's lifetime. Without this
+ * endpoint the backend keeps a stale/absent token and pushes silently fail
+ * (e.g. "No FCM token found for service_provider N"). The client calls this on
+ * token refresh and on app start so the stored token stays current without a
+ * full re-login.
+ */
+router.put('/auth/fcm-token', requireAuth, async (req, res) => {
+  const { fcmToken } = req.body as { fcmToken?: unknown };
+
+  if (!fcmToken || typeof fcmToken !== 'string' || !fcmToken.trim()) {
+    return res.status(400).json({
+      success: false,
+      error: 'Bad Request',
+      message: 'fcmToken is required',
+    });
+  }
+
+  const auth = req.auth!;
+
+  try {
+    const prisma = prismaService.getPrismaClient();
+    const data = { fcmToken: fcmToken.trim() };
+
+    if (auth.type === 'consumer') {
+      await prisma.consumer.update({ where: { id: auth.sub }, data });
+    } else {
+      await prisma.serviceProvider.update({ where: { id: auth.sub }, data });
+    }
+
+    return res.json({
+      success: true,
+      message: 'FCM token updated successfully',
+    });
+  } catch (error) {
+    logError('auth-fcm-token', error, { userId: auth.sub, userType: auth.type });
+    return res.status(500).json({
+      success: false,
+      error: 'Internal server error',
+      message: 'Failed to update FCM token. Please try again later.',
     });
   }
 });
