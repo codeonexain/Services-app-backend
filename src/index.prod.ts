@@ -21,11 +21,16 @@ import adminRoutes from './routes/adminRoutes';
 import { reportRoutes } from './routes/reportRoutes';
 import { validateAdminKeyConfig } from './middleware/adminAuth';
 import { validateJwtConfig } from './utils/jwt';
+import { globalApiLimiter } from './middleware/rateLimiters';
 
 validateAdminKeyConfig();
 validateJwtConfig();
 
 const app = express();
+// Behind the reverse proxy (docker `proxy` network / Render LB): trust the first
+// hop so req.ip is the real client IP rather than the proxy's. Rate limiters key
+// on this — without it every user collapses to one shared key.
+app.set('trust proxy', 1);
 const prisma = new PrismaClient();
 
 // Schedule OTP cleanup every day at 8 PM
@@ -92,11 +97,15 @@ app.use(express.static(path.join(__dirname, '../public')));
 
 app.use('/api/admin', adminRoutes);
 app.use('/api', authRoutes);
+// Chat has its own higher-throughput limiter (chatApiLimiter); mount it before
+// the global limiter so conversation traffic isn't throttled by the lower cap.
+app.use('/api', conversationRoutes);
+// Baseline rate limit for all remaining /api endpoints.
+app.use('/api', globalApiLimiter);
 app.use('/api', serviceProviderRoutes);
 app.use('/api', consumerRoutes);
 app.use('/api', otpRoutes);
 app.use('/api/reviews', reviewRoutes);
-app.use('/api', conversationRoutes);
 app.use('/api', notificationRoutes);
 app.use('/sms', smsRoutes);
 app.use('/api', reportRoutes);

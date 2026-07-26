@@ -6,9 +6,23 @@ function contactNoKey(req: Request): string {
   return body?.contactNo ? String(body.contactNo) : req.ip || 'unknown';
 }
 
+/// Rate-limit key that isolates each authenticated user by their bearer token,
+/// falling back to client IP for anonymous requests. Prevents one user (or many
+/// users behind a shared carrier NAT) from exhausting another's budget.
+function userOrIpKey(req: Request): string {
+  const authHeader = req.headers.authorization;
+  if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
+    return authHeader.slice(7);
+  }
+  return req.ip || 'unknown';
+}
+
 export const globalApiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 100,
+  // Per authenticated user (not per IP). Headroom for the client's 30s
+  // notification poll (~30/15min) plus normal browsing on top.
+  max: 300,
+  keyGenerator: userOrIpKey,
   standardHeaders: true,
   legacyHeaders: false,
   message: {
@@ -20,13 +34,7 @@ export const globalApiLimiter = rateLimit({
 export const chatApiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 200,
-  keyGenerator: (req: Request) => {
-    const authHeader = req.headers.authorization;
-    if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
-      return authHeader.slice(7);
-    }
-    return req.ip || 'unknown';
-  },
+  keyGenerator: userOrIpKey,
   standardHeaders: true,
   legacyHeaders: false,
   message: {
