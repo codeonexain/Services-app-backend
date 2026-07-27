@@ -69,6 +69,12 @@ app.get('/health', (req: Request, res: Response) => {
   });
 });
 
+app.get(['/analytics', '/analytics.html'], (req: Request, res: Response) => {
+  res.sendFile(path.join(__dirname, 'public', 'analytics.html'));
+});
+
+app.use(express.static(path.join(__dirname, 'public')));
+
 app.get('/', (req: Request, res: Response) => {
   res.json({
     message: 'Welcome to Service Provider API',
@@ -78,6 +84,7 @@ app.get('/', (req: Request, res: Response) => {
       health: `http://localhost:${PORT}/health`,
       api: `http://localhost:${PORT}/api`,
       documentation: `http://localhost:${PORT}/api-docs`,
+      analytics: `http://localhost:${PORT}/analytics`,
     },
   });
 });
