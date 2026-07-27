@@ -4,7 +4,19 @@ import compression from 'compression';
 import { adminLimiter, smsLimiter } from './rateLimiters';
 
 export function applySecurityMiddleware(app: express.Application): void {
-  app.use(helmet());
+  app.use(helmet({
+    contentSecurityPolicy: {
+      useDefaults: true,
+      directives: {
+        "script-src": ["'self'", "'unsafe-inline'"],
+        "script-src-attr": ["'none'"],
+        "style-src": ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
+        "font-src": ["'self'", "https://fonts.gstatic.com", "data:"],
+        "img-src": ["'self'", "data:", "blob:"],
+        "connect-src": ["'self'"],
+      },
+    },
+  }));
   app.use(compression());
   app.use('/api/admin', adminLimiter);
   app.use('/sms', smsLimiter);
