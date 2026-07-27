@@ -29,6 +29,7 @@ import {
   cleanupUploadedFiles,
   validateImageFilePath,
 } from '../utils/imageUpload';
+import { recordLoginAttempt } from '../utils/loginAttempt';
 
 const router = Router();
 
@@ -1104,6 +1105,11 @@ router.post('/sp-signin', signInLimiter, async (req: Request, res: Response) => 
     });
 
     if (!serviceProvider) {
+      await recordLoginAttempt({
+        userType: 'service_provider',
+        success: false,
+        contactNo: String(contactNo),
+      });
       return res.status(401).json({
         error: 'Invalid credentials',
         message: 'Invalid contact number or PIN',
@@ -1122,6 +1128,12 @@ router.post('/sp-signin', signInLimiter, async (req: Request, res: Response) => 
         where: { id: serviceProvider.id },
         data: lockState,
       });
+      await recordLoginAttempt({
+        userType: 'service_provider',
+        success: false,
+        userId: serviceProvider.id,
+        contactNo: serviceProvider.contactNo,
+      });
       if (lockState.lockedUntil) {
         const lockout = buildLockoutResponse(lockState.lockedUntil);
         return res.status(lockout.status).json(lockout.body);
@@ -1139,6 +1151,12 @@ router.post('/sp-signin', signInLimiter, async (req: Request, res: Response) => 
         lastLoginAt: new Date(),
         ...successfulLoginReset(),
       },
+    });
+    await recordLoginAttempt({
+      userType: 'service_provider',
+      success: true,
+      userId: serviceProvider.id,
+      contactNo: serviceProvider.contactNo,
     });
 
     const tokenClaims = {

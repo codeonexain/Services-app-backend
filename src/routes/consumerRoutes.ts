@@ -20,6 +20,7 @@ import {
 } from '../utils/contactNo';
 import { logError } from '../utils/logger';
 import { forgotPasswordLimiter, signInLimiter } from '../middleware/rateLimiters';
+import { recordLoginAttempt } from '../utils/loginAttempt';
 
 const router = express.Router();
 
@@ -161,6 +162,11 @@ router.post('/consumer-signin', signInLimiter, async (req, res) => {
     });
 
     if (!consumer) {
+      await recordLoginAttempt({
+        userType: 'consumer',
+        success: false,
+        contactNo: String(contactNo),
+      });
       return res.status(401).json({
         error: 'Invalid credentials',
         message: 'Invalid contact number or PIN',
@@ -179,6 +185,12 @@ router.post('/consumer-signin', signInLimiter, async (req, res) => {
         where: { id: consumer.id },
         data: lockState,
       });
+      await recordLoginAttempt({
+        userType: 'consumer',
+        success: false,
+        userId: consumer.id,
+        contactNo: consumer.contactNo,
+      });
       if (lockState.lockedUntil) {
         const lockout = buildLockoutResponse(lockState.lockedUntil);
         return res.status(lockout.status).json(lockout.body);
@@ -196,6 +208,12 @@ router.post('/consumer-signin', signInLimiter, async (req, res) => {
         lastLoginAt: new Date(),
         ...successfulLoginReset(),
       },
+    });
+    await recordLoginAttempt({
+      userType: 'consumer',
+      success: true,
+      userId: consumer.id,
+      contactNo: consumer.contactNo,
     });
 
     const tokenClaims = {
