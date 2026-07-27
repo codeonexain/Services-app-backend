@@ -189,6 +189,21 @@ model Notification {
   @@map("notifications")
 }
 
+/// Append-only sign-in audit for analytics (successful + failed attempts).
+model LoginAttempt {
+  id        Int      @id @default(autoincrement())
+  userId    Int?
+  userType  String   // consumer | service_provider
+  contactNo String?
+  success   Boolean
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([success, createdAt])
+  @@index([userType, createdAt])
+  @@map("login_attempts")
+}
+
 enum OtpPurpose {
   GENERIC
   SIGN_IN

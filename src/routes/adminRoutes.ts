@@ -34,6 +34,148 @@ router.get('/stats', async (req: Request, res: Response) => {
   }
 });
 
+// GET /api/admin/analytics/overview — dashboard totals + 14-day series
+router.get('/analytics/overview', async (req: Request, res: Response) => {
+  try {
+    const prisma = prismaService.getPrismaClient();
+    const days = 14;
+    const since = new Date();
+    since.setHours(0, 0, 0, 0);
+    since.setDate(since.getDate() - (days - 1));
+
+    const [
+      serviceProviders,
+      consumers,
+      messages,
+      chats,
+      reviews,
+      notifications,
+      successfulLogins,
+      failedLogins,
+      messagesRecent,
+      chatsRecent,
+      reviewsRecent,
+      notificationsRecent,
+      loginsRecent,
+      consumersRecent,
+      providersRecent,
+    ] = await Promise.all([
+      prisma.serviceProvider.count(),
+      prisma.consumer.count(),
+      prisma.message.count(),
+      prisma.conversation.count(),
+      prisma.review.count(),
+      prisma.notification.count(),
+      prisma.loginAttempt.count({ where: { success: true } }),
+      prisma.loginAttempt.count({ where: { success: false } }),
+      prisma.message.findMany({
+        where: { createdAt: { gte: since } },
+        select: { createdAt: true },
+      }),
+      prisma.conversation.findMany({
+        where: { createdAt: { gte: since } },
+        select: { createdAt: true },
+      }),
+      prisma.review.findMany({
+        where: { createdAt: { gte: since } },
+        select: { createdAt: true },
+      }),
+      prisma.notification.findMany({
+        where: { createdAt: { gte: since } },
+        select: { createdAt: true },
+      }),
+      prisma.loginAttempt.findMany({
+        where: { createdAt: { gte: since } },
+        select: { createdAt: true, success: true },
+      }),
+      prisma.consumer.findMany({
+        where: { createdAt: { gte: since } },
+        select: { createdAt: true },
+      }),
+      prisma.serviceProvider.findMany({
+        where: { createdAt: { gte: since } },
+        select: { createdAt: true },
+      }),
+    ]);
+
+    const labels: string[] = [];
+    for (let i = 0; i < days; i++) {
+      const d = new Date(since);
+      d.setDate(since.getDate() + i);
+      labels.push(d.toISOString().slice(0, 10));
+    }
+
+    const emptySeries = () => Object.fromEntries(labels.map((d) => [d, 0])) as Record<string, number>;
+
+    const bucket = (rows: { createdAt: Date }[], target: Record<string, number>) => {
+      for (const row of rows) {
+        const key = row.createdAt.toISOString().slice(0, 10);
+        if (Object.prototype.hasOwnProperty.call(target, key)) {
+          target[key] = (target[key] ?? 0) + 1;
+        }
+      }
+    };
+
+    const seriesMessages = emptySeries();
+    const seriesChats = emptySeries();
+    const seriesReviews = emptySeries();
+    const seriesNotifications = emptySeries();
+    const seriesSuccessfulLogins = emptySeries();
+    const seriesFailedLogins = emptySeries();
+    const seriesConsumers = emptySeries();
+    const seriesProviders = emptySeries();
+
+    bucket(messagesRecent, seriesMessages);
+    bucket(chatsRecent, seriesChats);
+    bucket(reviewsRecent, seriesReviews);
+    bucket(notificationsRecent, seriesNotifications);
+    bucket(consumersRecent, seriesConsumers);
+    bucket(providersRecent, seriesProviders);
+    for (const row of loginsRecent) {
+      const key = row.createdAt.toISOString().slice(0, 10);
+      if (!Object.prototype.hasOwnProperty.call(seriesSuccessfulLogins, key)) continue;
+      if (row.success) {
+        seriesSuccessfulLogins[key] = (seriesSuccessfulLogins[key] ?? 0) + 1;
+      } else {
+        seriesFailedLogins[key] = (seriesFailedLogins[key] ?? 0) + 1;
+      }
+    }
+
+    const toArray = (map: Record<string, number>) => labels.map((d) => map[d] ?? 0);
+
+    logAdminAction('admin.analytics_overview', req);
+    res.json({
+      success: true,
+      data: {
+        totals: {
+          serviceProviders,
+          consumers,
+          messages,
+          chats,
+          reviews,
+          notifications,
+          successfulLogins,
+          failedLogins,
+        },
+        series: {
+          labels,
+          messages: toArray(seriesMessages),
+          chats: toArray(seriesChats),
+          reviews: toArray(seriesReviews),
+          notifications: toArray(seriesNotifications),
+          successfulLogins: toArray(seriesSuccessfulLogins),
+          failedLogins: toArray(seriesFailedLogins),
+          consumers: toArray(seriesConsumers),
+          serviceProviders: toArray(seriesProviders),
+        },
+      },
+    });
+  } catch (error) {
+    console.error('Error fetching analytics overview:', error);
+    res.status(500).json({ success: false, error: 'Internal server error' });
+  }
+});
+
 // GET /api/admin/consumers — list all consumers
 router.get('/consumers', async (req: Request, res: Response) => {
   try {

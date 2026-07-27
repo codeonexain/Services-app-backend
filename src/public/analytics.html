@@ -1,0 +1,572 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Analytics - Hojaega.pk</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --brand: #7C3AED;
+      --brand-dark: #5B21B6;
+      --brand-soft: #EDE9FE;
+      --text: #1E1B4B;
+      --text-muted: #64748B;
+      --border: #E2E0EC;
+      --surface: #FFFFFF;
+      --surface-muted: #F3F0FA;
+      --page-bg: #FAF8FF;
+      --success: #059669;
+      --danger: #DC2626;
+      --accent: #F97316;
+      --fuchsia: #DB2777;
+      --gradient: linear-gradient(135deg, #7C3AED 0%, #DB2777 50%, #F97316 100%);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Poppins', sans-serif;
+      background: var(--page-bg);
+      color: var(--text);
+      min-height: 100vh;
+    }
+
+    .gate {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      background: var(--gradient);
+    }
+
+    .gate-card {
+      width: 100%;
+      max-width: 420px;
+      background: #fff;
+      border-radius: 20px;
+      padding: 32px 28px;
+      box-shadow: 0 20px 50px rgba(30, 27, 75, 0.2);
+    }
+
+    .gate-card h1 {
+      font-size: 1.35rem;
+      font-weight: 600;
+      margin-bottom: 6px;
+    }
+
+    .gate-card p {
+      color: var(--text-muted);
+      font-size: 0.9rem;
+      margin-bottom: 20px;
+      line-height: 1.5;
+    }
+
+    .gate-card label {
+      display: block;
+      font-size: 0.82rem;
+      font-weight: 500;
+      margin-bottom: 6px;
+      color: var(--text);
+    }
+
+    .gate-card input {
+      width: 100%;
+      padding: 12px 14px;
+      border: 1.5px solid var(--border);
+      border-radius: 12px;
+      font-family: inherit;
+      font-size: 0.95rem;
+      margin-bottom: 14px;
+    }
+
+    .gate-card input:focus {
+      outline: none;
+      border-color: var(--brand);
+      box-shadow: 0 0 0 3px var(--brand-soft);
+    }
+
+    .gate-error {
+      color: var(--danger);
+      font-size: 0.85rem;
+      margin-bottom: 12px;
+      display: none;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 12px 18px;
+      border-radius: 12px;
+      border: none;
+      font-family: inherit;
+      font-size: 0.92rem;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+    }
+
+    .btn-brand {
+      background: var(--gradient);
+      color: #fff;
+      width: 100%;
+    }
+
+    .btn-ghost {
+      background: var(--surface-muted);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+
+    .btn:disabled { opacity: 0.6; cursor: not-allowed; }
+
+    .hidden { display: none !important; }
+
+    .topbar {
+      background: var(--gradient);
+      color: #fff;
+      padding: 18px 24px;
+    }
+
+    .topbar-inner {
+      max-width: 1200px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .topbar h1 {
+      font-size: 1.25rem;
+      font-weight: 600;
+    }
+
+    .topbar p {
+      font-size: 0.85rem;
+      opacity: 0.88;
+      margin-top: 2px;
+    }
+
+    .topbar-actions {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .topbar .btn-ghost {
+      background: rgba(255,255,255,0.15);
+      color: #fff;
+      border-color: rgba(255,255,255,0.35);
+    }
+
+    .shell {
+      max-width: 1200px;
+      margin: -16px auto 40px;
+      padding: 0 20px;
+    }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 14px;
+      margin-bottom: 20px;
+    }
+
+    .kpi {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 18px 16px;
+      box-shadow: 0 8px 20px rgba(0,0,0,0.04);
+    }
+
+    .kpi-label {
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      font-weight: 500;
+      margin-bottom: 8px;
+    }
+
+    .kpi-value {
+      font-size: 1.55rem;
+      font-weight: 700;
+      color: var(--text);
+      line-height: 1.1;
+    }
+
+    .charts-grid {
+      display: grid;
+      grid-template-columns: 1.1fr 1fr;
+      gap: 16px;
+    }
+
+    .chart-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 20px;
+      box-shadow: 0 8px 20px rgba(0,0,0,0.04);
+    }
+
+    .chart-card.wide { grid-column: 1 / -1; }
+
+    .chart-card h2 {
+      font-size: 1rem;
+      font-weight: 600;
+      margin-bottom: 4px;
+    }
+
+    .chart-card .sub {
+      font-size: 0.82rem;
+      color: var(--text-muted);
+      margin-bottom: 16px;
+    }
+
+    .chart-wrap {
+      position: relative;
+      height: 280px;
+    }
+
+    .chart-wrap.tall { height: 320px; }
+
+    .status {
+      text-align: center;
+      padding: 40px 20px;
+      color: var(--text-muted);
+    }
+
+    .status.error { color: var(--danger); }
+
+    @media (max-width: 960px) {
+      .kpi-grid { grid-template-columns: repeat(2, 1fr); }
+      .charts-grid { grid-template-columns: 1fr; }
+      .chart-card.wide { grid-column: auto; }
+    }
+
+    @media (max-width: 520px) {
+      .kpi-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div id="gate" class="gate">
+    <form class="gate-card" id="gate-form">
+      <h1>Hojaega Analytics</h1>
+      <p>Enter the admin API key to view live platform metrics. The key is stored only in this browser session.</p>
+      <label for="admin-key">Admin API key</label>
+      <input id="admin-key" type="password" autocomplete="current-password" required placeholder="x-admin-key value">
+      <div class="gate-error" id="gate-error"></div>
+      <button class="btn btn-brand" type="submit" id="gate-submit">View analytics</button>
+    </form>
+  </div>
+
+  <div id="dashboard" class="hidden">
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div>
+          <h1>Platform Analytics</h1>
+          <p id="updated-at">Loading…</p>
+        </div>
+        <div class="topbar-actions">
+          <button type="button" class="btn btn-ghost" id="refresh-btn">Refresh</button>
+          <button type="button" class="btn btn-ghost" id="logout-btn">Sign out</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="shell">
+      <div id="load-status" class="status">Loading metrics…</div>
+      <div id="content" class="hidden">
+        <section class="kpi-grid" id="kpi-grid"></section>
+        <section class="charts-grid">
+          <article class="chart-card">
+            <h2>Users</h2>
+            <p class="sub">Service providers vs consumers</p>
+            <div class="chart-wrap"><canvas id="chart-users"></canvas></div>
+          </article>
+          <article class="chart-card">
+            <h2>Engagement totals</h2>
+            <p class="sub">Messages, chats, reviews, notifications</p>
+            <div class="chart-wrap"><canvas id="chart-engagement"></canvas></div>
+          </article>
+          <article class="chart-card wide">
+            <h2>Activity (last 14 days)</h2>
+            <p class="sub">Daily messages, new chats, reviews, and notifications</p>
+            <div class="chart-wrap tall"><canvas id="chart-activity"></canvas></div>
+          </article>
+          <article class="chart-card wide">
+            <h2>Sign-ins (last 14 days)</h2>
+            <p class="sub">Successful vs failed login attempts</p>
+            <div class="chart-wrap tall"><canvas id="chart-logins"></canvas></div>
+          </article>
+          <article class="chart-card wide">
+            <h2>New registrations (last 14 days)</h2>
+            <p class="sub">Consumers and service providers created each day</p>
+            <div class="chart-wrap tall"><canvas id="chart-growth"></canvas></div>
+          </article>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    const STORAGE_KEY = 'hojaega_admin_key';
+    const charts = {};
+
+    const kpiDefs = [
+      { key: 'serviceProviders', label: 'Service providers' },
+      { key: 'consumers', label: 'Consumers' },
+      { key: 'messages', label: 'Messages' },
+      { key: 'chats', label: 'Total chats' },
+      { key: 'reviews', label: 'Reviews' },
+      { key: 'notifications', label: 'Notifications sent' },
+      { key: 'successfulLogins', label: 'Successful logins' },
+      { key: 'failedLogins', label: 'Failed logins' },
+    ];
+
+    const palette = {
+      brand: '#7C3AED',
+      fuchsia: '#DB2777',
+      orange: '#F97316',
+      indigo: '#6366F1',
+      green: '#059669',
+      red: '#DC2626',
+      soft: '#C4B5FD',
+      soft2: '#FBCFE8',
+    };
+
+    function formatNumber(n) {
+      return Number(n || 0).toLocaleString('en-PK');
+    }
+
+    function getKey() {
+      return sessionStorage.getItem(STORAGE_KEY) || '';
+    }
+
+    function setKey(key) {
+      sessionStorage.setItem(STORAGE_KEY, key);
+    }
+
+    function clearKey() {
+      sessionStorage.removeItem(STORAGE_KEY);
+    }
+
+    function showGate(message) {
+      document.getElementById('gate').classList.remove('hidden');
+      document.getElementById('dashboard').classList.add('hidden');
+      const err = document.getElementById('gate-error');
+      if (message) {
+        err.textContent = message;
+        err.style.display = 'block';
+      } else {
+        err.style.display = 'none';
+      }
+    }
+
+    function showDashboard() {
+      document.getElementById('gate').classList.add('hidden');
+      document.getElementById('dashboard').classList.remove('hidden');
+    }
+
+    function destroyChart(id) {
+      if (charts[id]) {
+        charts[id].destroy();
+        delete charts[id];
+      }
+    }
+
+    function renderKpis(totals) {
+      const grid = document.getElementById('kpi-grid');
+      grid.innerHTML = kpiDefs.map((item) => `
+        <div class="kpi">
+          <div class="kpi-label">${item.label}</div>
+          <div class="kpi-value">${formatNumber(totals[item.key])}</div>
+        </div>
+      `).join('');
+    }
+
+    function renderCharts(data) {
+      const { totals, series } = data;
+      const commonOptions = {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { labels: { font: { family: 'Poppins', size: 12 } } },
+        },
+      };
+
+      destroyChart('users');
+      charts.users = new Chart(document.getElementById('chart-users'), {
+        type: 'doughnut',
+        data: {
+          labels: ['Service providers', 'Consumers'],
+          datasets: [{
+            data: [totals.serviceProviders, totals.consumers],
+            backgroundColor: [palette.brand, palette.orange],
+            borderWidth: 0,
+          }],
+        },
+        options: {
+          ...commonOptions,
+          cutout: '62%',
+        },
+      });
+
+      destroyChart('engagement');
+      charts.engagement = new Chart(document.getElementById('chart-engagement'), {
+        type: 'bar',
+        data: {
+          labels: ['Messages', 'Chats', 'Reviews', 'Notifications'],
+          datasets: [{
+            label: 'Total',
+            data: [totals.messages, totals.chats, totals.reviews, totals.notifications],
+            backgroundColor: [palette.brand, palette.fuchsia, palette.orange, palette.indigo],
+            borderRadius: 8,
+          }],
+        },
+        options: {
+          ...commonOptions,
+          plugins: { ...commonOptions.plugins, legend: { display: false } },
+          scales: {
+            y: { beginAtZero: true, ticks: { precision: 0 } },
+            x: { grid: { display: false } },
+          },
+        },
+      });
+
+      destroyChart('activity');
+      charts.activity = new Chart(document.getElementById('chart-activity'), {
+        type: 'line',
+        data: {
+          labels: series.labels,
+          datasets: [
+            { label: 'Messages', data: series.messages, borderColor: palette.brand, backgroundColor: 'rgba(124,58,237,0.12)', fill: true, tension: 0.35 },
+            { label: 'Chats', data: series.chats, borderColor: palette.fuchsia, backgroundColor: 'transparent', tension: 0.35 },
+            { label: 'Reviews', data: series.reviews, borderColor: palette.orange, backgroundColor: 'transparent', tension: 0.35 },
+            { label: 'Notifications', data: series.notifications, borderColor: palette.indigo, backgroundColor: 'transparent', tension: 0.35 },
+          ],
+        },
+        options: {
+          ...commonOptions,
+          interaction: { mode: 'index', intersect: false },
+          scales: {
+            y: { beginAtZero: true, ticks: { precision: 0 } },
+            x: { grid: { display: false } },
+          },
+        },
+      });
+
+      destroyChart('logins');
+      charts.logins = new Chart(document.getElementById('chart-logins'), {
+        type: 'line',
+        data: {
+          labels: series.labels,
+          datasets: [
+            { label: 'Successful', data: series.successfulLogins, borderColor: palette.green, backgroundColor: 'rgba(5,150,105,0.12)', fill: true, tension: 0.35 },
+            { label: 'Failed', data: series.failedLogins, borderColor: palette.red, backgroundColor: 'rgba(220,38,38,0.08)', fill: true, tension: 0.35 },
+          ],
+        },
+        options: {
+          ...commonOptions,
+          interaction: { mode: 'index', intersect: false },
+          scales: {
+            y: { beginAtZero: true, ticks: { precision: 0 } },
+            x: { grid: { display: false } },
+          },
+        },
+      });
+
+      destroyChart('growth');
+      charts.growth = new Chart(document.getElementById('chart-growth'), {
+        type: 'bar',
+        data: {
+          labels: series.labels,
+          datasets: [
+            { label: 'Consumers', data: series.consumers, backgroundColor: palette.orange, borderRadius: 6 },
+            { label: 'Service providers', data: series.serviceProviders, backgroundColor: palette.brand, borderRadius: 6 },
+          ],
+        },
+        options: {
+          ...commonOptions,
+          scales: {
+            y: { beginAtZero: true, stacked: false, ticks: { precision: 0 } },
+            x: { grid: { display: false } },
+          },
+        },
+      });
+    }
+
+    async function loadAnalytics() {
+      const key = getKey();
+      if (!key) {
+        showGate();
+        return;
+      }
+
+      showDashboard();
+      const status = document.getElementById('load-status');
+      const content = document.getElementById('content');
+      status.classList.remove('hidden', 'error');
+      status.textContent = 'Loading metrics…';
+      content.classList.add('hidden');
+
+      try {
+        const res = await fetch('/api/admin/analytics/overview', {
+          headers: { 'x-admin-key': key },
+        });
+
+        if (res.status === 403 || res.status === 503) {
+          clearKey();
+          showGate(res.status === 503
+            ? 'Admin access is not configured on the server.'
+            : 'Invalid admin key. Try again.');
+          return;
+        }
+
+        if (!res.ok) throw new Error('Failed to load analytics');
+
+        const json = await res.json();
+        if (!json.success || !json.data) throw new Error('Unexpected response');
+
+        renderKpis(json.data.totals);
+        renderCharts(json.data);
+        document.getElementById('updated-at').textContent =
+          'Updated ' + new Date().toLocaleString();
+        status.classList.add('hidden');
+        content.classList.remove('hidden');
+      } catch (err) {
+        status.classList.add('error');
+        status.textContent = err instanceof Error ? err.message : 'Failed to load analytics';
+      }
+    }
+
+    document.getElementById('gate-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const key = document.getElementById('admin-key').value.trim();
+      if (!key) return;
+      const btn = document.getElementById('gate-submit');
+      btn.disabled = true;
+      setKey(key);
+      await loadAnalytics();
+      btn.disabled = false;
+    });
+
+    document.getElementById('refresh-btn').addEventListener('click', loadAnalytics);
+    document.getElementById('logout-btn').addEventListener('click', () => {
+      clearKey();
+      Object.keys(charts).forEach(destroyChart);
+      showGate();
+      document.getElementById('admin-key').value = '';
+    });
+
+    if (getKey()) loadAnalytics();
+  </script>
+</body>
+</html>

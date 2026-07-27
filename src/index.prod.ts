@@ -91,6 +91,10 @@ app.get('/', (req: Request, res: Response) => {
   // res.sendFile(path.join(__dirname, '../public', 'index.html'));
 });
 
+app.get(['/analytics', '/analytics.html'], (req: Request, res: Response) => {
+  res.sendFile(path.join(__dirname, '../public', 'analytics.html'));
+});
+
 app.use(express.static(path.join(__dirname, '../public')));
 
 // Uploaded files served via GET /api/admin/uploads/file/:filename (admin auth required)
