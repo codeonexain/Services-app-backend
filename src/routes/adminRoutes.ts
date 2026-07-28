@@ -176,6 +176,57 @@ router.get('/analytics/overview', async (req: Request, res: Response) => {
   }
 });
 
+// GET /api/admin/analytics/login-attempts — drill-down list for a KPI click
+router.get('/analytics/login-attempts', async (req: Request, res: Response) => {
+  try {
+    const prisma = prismaService.getPrismaClient();
+    const success = req.query.success === 'true';
+    const limit = Math.min(Number(req.query.limit) || 100, 500);
+
+    const attempts = await prisma.loginAttempt.findMany({
+      where: { success },
+      orderBy: { createdAt: 'desc' },
+      take: limit,
+    });
+
+    const consumerIds = attempts
+      .filter((a) => a.userType === 'consumer' && a.userId != null)
+      .map((a) => a.userId as number);
+    const providerIds = attempts
+      .filter((a) => a.userType === 'service_provider' && a.userId != null)
+      .map((a) => a.userId as number);
+
+    const [consumers, providers] = await Promise.all([
+      consumerIds.length
+        ? prisma.consumer.findMany({ where: { id: { in: consumerIds } }, select: { id: true, name: true } })
+        : Promise.resolve([]),
+      providerIds.length
+        ? prisma.serviceProvider.findMany({ where: { id: { in: providerIds } }, select: { id: true, name: true } })
+        : Promise.resolve([]),
+    ]);
+
+    const consumerNames = new Map(consumers.map((c) => [c.id, c.name]));
+    const providerNames = new Map(providers.map((p) => [p.id, p.name]));
+
+    const data = attempts.map((a) => ({
+      id: a.id,
+      userType: a.userType,
+      contactNo: a.contactNo,
+      name:
+        a.userId != null
+          ? (a.userType === 'consumer' ? consumerNames.get(a.userId) : providerNames.get(a.userId)) ?? null
+          : null,
+      createdAt: a.createdAt,
+    }));
+
+    logAdminAction('admin.analytics_login_attempts', req);
+    res.json({ success: true, data });
+  } catch (error) {
+    console.error('Error fetching login attempts:', error);
+    res.status(500).json({ success: false, error: 'Internal server error' });
+  }
+});
+
 // GET /api/admin/consumers — list all consumers
 router.get('/consumers', async (req: Request, res: Response) => {
   try {
