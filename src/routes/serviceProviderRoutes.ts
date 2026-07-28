@@ -24,6 +24,7 @@ import {
   successfulLoginReset,
 } from '../utils/accountLockout';
 import { contactNoWhereClause, validateContactNo } from '../utils/contactNo';
+import { validateEmail } from '../utils/email';
 import { signInLimiter } from '../middleware/rateLimiters';
 import {
   cleanupUploadedFiles,
@@ -223,7 +224,8 @@ interface ServiceProviderRequestBody {
   name: string;
   city: string;
   skillset: string;
-  contactNo: string;
+  email: string;
+  contactNo?: string;
   pin?: string; // plain pin from frontend, will be hashed
   description?: string;
   experience?: string;
@@ -514,7 +516,7 @@ router.get('/sp-get/:id', async (req: Request, res: Response) => {
 // Accept multipart form data with required fields cnicFront, cnicBack, and profilePic
 router.post('/sp-create', handleRegistrationUpload, validateServiceProvider, async (req: TypedRequest, res: Response) => {
   try {
-  const { name, city, skillset, contactNo, pin, description, experience, fcmToken } = req.body;
+  const { name, city, skillset, email: rawEmail, contactNo, pin, description, experience, fcmToken } = req.body;
   // Extract uploaded files if present
   const files: any = req.files || {};
   const cnicFrontFile = files['cnicFront'] && files['cnicFront'][0] ? files['cnicFront'][0] : null;
@@ -548,16 +550,28 @@ router.post('/sp-create', handleRegistrationUpload, validateServiceProvider, asy
     });
   }
 
-  const phoneCheck = validateContactNo(String(contactNo));
-  if (!phoneCheck.ok) {
+  const emailCheck = validateEmail(rawEmail);
+  if (!emailCheck.ok) {
     return res.status(400).json({
       success: false,
-      message: phoneCheck.message,
+      message: emailCheck.message,
     });
   }
-  const canonicalContactNo = phoneCheck.canonical;
+  const email = emailCheck.email;
 
-  const otpCheck = await assertRegistrationOtpVerified(canonicalContactNo);
+  let canonicalContactNo: string | null = null;
+  if (contactNo !== undefined && contactNo !== null && String(contactNo).trim() !== '') {
+    const phoneCheck = validateContactNo(String(contactNo));
+    if (!phoneCheck.ok) {
+      return res.status(400).json({
+        success: false,
+        message: phoneCheck.message,
+      });
+    }
+    canonicalContactNo = phoneCheck.canonical;
+  }
+
+  const otpCheck = await assertRegistrationOtpVerified(email);
   if (!otpCheck.ok) {
     return res.status(403).json({
       success: false,
@@ -565,9 +579,10 @@ router.post('/sp-create', handleRegistrationUpload, validateServiceProvider, asy
     });
   }
 
-  // Helper: send SMS to user using existing SmsService
+  // Helper: send SMS to user using existing SmsService (only when phone provided)
   const smsService = new SmsService();
-  const notifyReupload = async (phone: string, reason: string) => {
+  const notifyReupload = async (phone: string | null, reason: string) => {
+    if (!phone) return;
     try {
       const msg = `Please re-upload your CNIC: ${reason}. Make sure the date of birth is visible and clear.`;
       await smsService.sendSms([phone], msg);
@@ -660,12 +675,12 @@ router.post('/sp-create', handleRegistrationUpload, validateServiceProvider, asy
     if (!extractedDob) extractedDob = await extractDobFromImage(backPath);
     if (!extractedDob) {
       // OCR not configured or DOB not detected - notify user to re-upload so server can verify
-      await notifyReupload(contactNo, 'We could not read your CNIC automatically');
+      await notifyReupload(canonicalContactNo, 'We could not read your CNIC automatically');
       return res.status(400).json({ success: false, message: 'Could not verify CNIC image. Please re-upload a clear image showing your date of birth.' });
     }
 
     if (!extractedDob) {
-      await notifyReupload(contactNo, 'Date of birth not detected on CNIC');
+      await notifyReupload(canonicalContactNo, 'Date of birth not detected on CNIC');
       return res.status(400).json({ success: false, message: 'Could not detect date of birth from CNIC images. Please re-upload a clear image.' });
     }
 
@@ -678,12 +693,12 @@ router.post('/sp-create', handleRegistrationUpload, validateServiceProvider, asy
     }
 
     if (age < 18) {
-      await notifyReupload(contactNo, 'Age verification failed (under 18)');
+      await notifyReupload(canonicalContactNo, 'Age verification failed (under 18)');
       return res.status(400).json({ success: false, message: 'You must be at least 18 years old to register.' });
     }
   } catch (ocrErr) {
     console.error('OCR pipeline error:', ocrErr);
-    await notifyReupload(contactNo, 'Automatic CNIC verification failed');
+    await notifyReupload(canonicalContactNo, 'Automatic CNIC verification failed');
     return res.status(400).json({ success: false, message: 'CNIC verification failed. Please re-upload a clear CNIC image.' });
   }
 
@@ -707,13 +722,13 @@ router.post('/sp-create', handleRegistrationUpload, validateServiceProvider, asy
     }
 
     const existingProvider = await prismaService.getPrismaClient().serviceProvider.findFirst({
-      where: contactNoWhereClause(canonicalContactNo),
+      where: { email },
     });
 
     if (existingProvider) {
       return res.status(400).json({
         success: false,
-        message: 'Service provider with this contact number already exists'
+        message: 'Service provider with this email already exists'
       });
     }
 
@@ -729,15 +744,16 @@ router.post('/sp-create', handleRegistrationUpload, validateServiceProvider, asy
     let serviceProvider;
     try {
       const result = await prisma.$transaction(async (tx) => {
-        // Check if consumer already exists for this contactNo
+        // Check if consumer already exists for this email
         let consumer = await tx.consumer.findFirst({
-          where: contactNoWhereClause(canonicalContactNo),
+          where: { email },
         });
         if (!consumer) {
           consumer = await tx.consumer.create({
             data: {
               name: name.trim(),
               city: city.trim(),
+              email,
               contactNo: canonicalContactNo,
               pin: hashedPin ? hashedPin : ''
             }
@@ -749,6 +765,7 @@ router.post('/sp-create', handleRegistrationUpload, validateServiceProvider, asy
             name,
             city,
             skillset,
+            email,
             contactNo: canonicalContactNo,
             pin: hashedPin || '',
             description: description || null,
@@ -796,7 +813,7 @@ router.post('/sp-create', handleRegistrationUpload, validateServiceProvider, asy
 router.put('/sp-update/:id', requireAuth, requireUserType('service_provider'), requireSelfParam('id'), handleProfilePicUpdateUpload, validateServiceProvider, async (req: TypedRequest, res: Response) => {
   try {
     const { id } = req.params;
-    const { name, city, skillset, contactNo, pin, description, experience } = req.body;
+    const { name, city, skillset, email: rawEmail, contactNo, pin, description, experience } = req.body;
     const files = req.files as { [fieldname: string]: Express.Multer.File[] } | undefined;
     const profilePicFile =
       files && files['profilePic'] && files['profilePic'][0] ? files['profilePic'][0] : null;
@@ -841,6 +858,27 @@ router.put('/sp-update/:id', requireAuth, requireUserType('service_provider'), r
       });
     }
 
+    const emailCheck = validateEmail(rawEmail);
+    if (!emailCheck.ok) {
+      return res.status(400).json({
+        success: false,
+        message: emailCheck.message,
+      });
+    }
+    const email = emailCheck.email;
+
+    let canonicalContactNo: string | null = null;
+    if (contactNo !== undefined && contactNo !== null && String(contactNo).trim() !== '') {
+      const phoneCheck = validateContactNo(String(contactNo));
+      if (!phoneCheck.ok) {
+        return res.status(400).json({
+          success: false,
+          message: phoneCheck.message,
+        });
+      }
+      canonicalContactNo = phoneCheck.canonical;
+    }
+
     // Check if service provider exists
     const existingProvider = await prismaService.getPrismaClient().serviceProvider.findFirst({
       where: { id: parseInt(id), isActive: true }
@@ -853,10 +891,10 @@ router.put('/sp-update/:id', requireAuth, requireUserType('service_provider'), r
       });
     }
 
-    // Check for duplicate contact number (excluding current provider)
+    // Check for duplicate email (excluding current provider)
     const duplicateProvider = await prismaService.getPrismaClient().serviceProvider.findFirst({
       where: {
-        contactNo,
+        email,
         NOT: { id: parseInt(id) }
       }
     });
@@ -864,7 +902,7 @@ router.put('/sp-update/:id', requireAuth, requireUserType('service_provider'), r
     if (duplicateProvider) {
       return res.status(400).json({
         success: false,
-        message: 'Service provider with this contact number already exists'
+        message: 'Service provider with this email already exists'
       });
     }
 
@@ -881,7 +919,8 @@ router.put('/sp-update/:id', requireAuth, requireUserType('service_provider'), r
         name,
         city,
         skillset,
-        contactNo,
+        email,
+        contactNo: canonicalContactNo,
         ...(hashedPin !== null ? { pin: hashedPin } : {}),
         ...(profilePicFile
           ? { profilePicPath: `/uploads/cnic/${profilePicFile.filename}` }
@@ -1082,12 +1121,12 @@ router.get('/sp-skills', async (_req: Request, res: Response) => {
 // Service Provider Sign-in
 router.post('/sp-signin', signInLimiter, async (req: Request, res: Response) => {
   try {
-    const { contactNo, pin, fcmToken } = req.body;
+    const { email: rawEmail, pin, fcmToken } = req.body;
 
-    if (!contactNo || !pin) {
+    if (!rawEmail || !pin) {
       return res.status(400).json({
-        error: 'Contact number and PIN are required',
-        message: 'Both contactNo and pin must be provided'
+        error: 'Email and PIN are required',
+        message: 'Both email and pin must be provided'
       });
     }
 
@@ -1100,19 +1139,28 @@ router.post('/sp-signin', signInLimiter, async (req: Request, res: Response) => 
       });
     }
 
+    const emailCheck = validateEmail(rawEmail);
+    if (!emailCheck.ok) {
+      return res.status(400).json({
+        error: 'Invalid email',
+        message: emailCheck.message,
+      });
+    }
+    const email = emailCheck.email;
+
     const serviceProvider = await prismaService.getPrismaClient().serviceProvider.findFirst({
-      where: contactNoWhereClause(String(contactNo)),
+      where: { email },
     });
 
     if (!serviceProvider) {
       await recordLoginAttempt({
         userType: 'service_provider',
         success: false,
-        contactNo: String(contactNo),
+        email,
       });
       return res.status(401).json({
         error: 'Invalid credentials',
-        message: 'Invalid contact number or PIN',
+        message: 'Invalid email or PIN',
       });
     }
 
@@ -1132,6 +1180,7 @@ router.post('/sp-signin', signInLimiter, async (req: Request, res: Response) => 
         userType: 'service_provider',
         success: false,
         userId: serviceProvider.id,
+        email: serviceProvider.email,
         contactNo: serviceProvider.contactNo,
       });
       if (lockState.lockedUntil) {
@@ -1140,7 +1189,7 @@ router.post('/sp-signin', signInLimiter, async (req: Request, res: Response) => 
       }
       return res.status(401).json({
         error: 'Invalid credentials',
-        message: 'Invalid contact number or PIN',
+        message: 'Invalid email or PIN',
       });
     }
 
@@ -1156,13 +1205,15 @@ router.post('/sp-signin', signInLimiter, async (req: Request, res: Response) => 
       userType: 'service_provider',
       success: true,
       userId: serviceProvider.id,
+      email: serviceProvider.email,
       contactNo: serviceProvider.contactNo,
     });
 
     const tokenClaims = {
       sub: serviceProvider.id,
       type: 'service_provider' as const,
-      contactNo: serviceProvider.contactNo,
+      email: serviceProvider.email,
+      ...(serviceProvider.contactNo ? { contactNo: serviceProvider.contactNo } : {}),
     };
     const token = signAccessToken(tokenClaims);
     const refreshToken = signRefreshToken(tokenClaims);

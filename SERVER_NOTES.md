@@ -32,12 +32,27 @@ docker exec -it hojaega-backend-db-1 psql -U postgres -d hojaega_db -c "ALTER TA
 ## P0 security (deploy checklist)
 
 1. Set `ADMIN_API_KEY` in `.env.prod` / `.env.qa` (required for admin API + Flutter admin panel).
-2. Run migrations: `npx prisma migrate deploy` (drops plain OTP `code` column, adds `profilePicPath` if pending).
+2. Run migrations: `npx prisma migrate deploy` (includes email identity + `login_attempts`).
 3. Public `/api/uploads` is removed — admin images: `GET /api/admin/uploads/file/:filename` with `x-admin-key`.
-4. `/sms/send` is disabled in production unless `ENABLE_SMS_ROUTE=true`.
-5. Registration requires consumed OTP within 15 minutes (`GENERIC` purpose after `/api/otp/verify`).
+4. `/sms/send` is disabled in production unless `ENABLE_SMS_ROUTE=true`. OTP delivery uses Zoho SMTP (`SMTP_*`), not TextBee.
+5. Registration requires consumed **email** OTP within 15 minutes (`GENERIC` purpose after `/api/otp/verify`).
 6. Rotate secrets and remove `.env.prod`/`.env.qa` from git tracking: `git rm --cached .env.prod .env.qa`
 7. Flutter admin builds: `flutter build apk --dart-define=ADMIN_API_KEY=<same-as-backend>`
+
+## Zoho SMTP (OTP)
+
+Set in `.env.prod` / `.env.qa`:
+
+```
+SMTP_HOST=smtp.zoho.com
+SMTP_PORT=465
+SMTP_SECURE=true
+SMTP_USER=noreply@yourdomain.com
+SMTP_PASS=<zoho-app-password>
+SMTP_FROM=Hojaega <noreply@yourdomain.com>
+```
+
+Use `smtp.zoho.eu` if the mailbox is on Zoho EU. App-store reviewer bypass: `REVIEWER_TEST_EMAIL` + `REVIEWER_TEST_OTP`.
 
 ## P1 JWT auth (deploy checklist)
 

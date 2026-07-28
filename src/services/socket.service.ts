@@ -97,7 +97,7 @@ export class SocketService {
         const access = await getConversationIfParticipant(conversationId, {
           sub: user.userId,
           type: user.userType,
-          contactNo: '',
+          email: '',
         });
 
         if (!access.ok) {

@@ -4,7 +4,8 @@ import { verifyAccessToken, UserType } from '../utils/jwt';
 export interface AuthUser {
   sub: number;
   type: UserType;
-  contactNo: string;
+  email: string;
+  contactNo?: string;
 }
 
 function extractBearerToken(req: Request): string | null {
