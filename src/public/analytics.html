@@ -449,6 +449,117 @@
       to { opacity: 1; transform: translateY(0); }
     }
 
+    .kpi.clickable {
+      cursor: pointer;
+    }
+
+    .kpi.clickable:focus-visible {
+      outline: 2px solid var(--accent-color, var(--brand));
+      outline-offset: 2px;
+    }
+
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 12, 41, 0.55);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 50;
+    }
+
+    .modal-overlay.hidden {
+      display: none;
+    }
+
+    .modal-card {
+      background: var(--surface);
+      border-radius: 20px;
+      width: 100%;
+      max-width: 560px;
+      max-height: 80vh;
+      display: flex;
+      flex-direction: column;
+      box-shadow: 0 24px 60px rgba(15, 12, 41, 0.35);
+    }
+
+    .modal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 18px 22px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .modal-header h3 {
+      font-size: 1.02rem;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .modal-close {
+      border: none;
+      background: none;
+      font-size: 1.3rem;
+      line-height: 1;
+      color: var(--text-muted);
+      cursor: pointer;
+      padding: 4px;
+    }
+
+    .modal-body {
+      padding: 10px 22px 22px;
+      overflow-y: auto;
+    }
+
+    .modal-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .modal-list li {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: var(--surface-muted);
+      font-size: 0.85rem;
+    }
+
+    .modal-list .who {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .modal-list .who-name {
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .modal-list .who-contact {
+      color: var(--text-muted);
+      font-size: 0.78rem;
+    }
+
+    .modal-list .when {
+      color: var(--text-muted);
+      font-size: 0.78rem;
+      white-space: nowrap;
+    }
+
+    .modal-empty, .modal-status {
+      color: var(--text-muted);
+      font-size: 0.88rem;
+      text-align: center;
+      padding: 20px 0;
+    }
+
     @media (max-width: 960px) {
       .kpi-grid { grid-template-columns: repeat(2, 1fr); }
       .charts-grid { grid-template-columns: 1fr; }
@@ -556,6 +667,16 @@
     </div>
   </div>
 
+  <div id="login-modal" class="modal-overlay hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="login-modal-title">Logins</h3>
+        <button type="button" class="modal-close" id="login-modal-close" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body" id="login-modal-body"></div>
+    </div>
+  </div>
+
   <script>
     const STORAGE_KEY = 'hojaega_admin_key';
     const charts = {};
@@ -620,17 +741,90 @@
       }
     }
 
+    const loginKpiKeys = { successfulLogins: true, failedLogins: false };
+
     function renderKpis(totals) {
       const grid = document.getElementById('kpi-grid');
-      grid.innerHTML = kpiDefs.map((item, i) => `
-        <div class="kpi" style="--accent-color:${item.color};--accent-soft:${item.soft};animation-delay:${i * 0.04}s">
+      grid.innerHTML = kpiDefs.map((item, i) => {
+        const clickable = Object.prototype.hasOwnProperty.call(loginKpiKeys, item.key);
+        return `
+        <div class="kpi${clickable ? ' clickable' : ''}" data-kpi-key="${item.key}" ${clickable ? 'role="button" tabindex="0"' : ''} style="--accent-color:${item.color};--accent-soft:${item.soft};animation-delay:${i * 0.04}s">
           <div class="kpi-top">
             <div class="kpi-label">${item.label}</div>
             <div class="kpi-icon">${item.short}</div>
           </div>
           <div class="kpi-value">${formatNumber(totals[item.key])}</div>
         </div>
-      `).join('');
+      `;
+      }).join('');
+
+      grid.querySelectorAll('.kpi.clickable').forEach((el) => {
+        const key = el.getAttribute('data-kpi-key');
+        el.addEventListener('click', () => openLoginModal(key));
+        el.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            openLoginModal(key);
+          }
+        });
+      });
+    }
+
+    function formatDateTime(iso) {
+      const d = new Date(iso);
+      return isNaN(d.getTime()) ? iso : d.toLocaleString('en-PK');
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? '').replace(/[&<>"']/g, (c) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+      }[c]));
+    }
+
+    async function openLoginModal(kpiKey) {
+      const success = loginKpiKeys[kpiKey];
+      const overlay = document.getElementById('login-modal');
+      const title = document.getElementById('login-modal-title');
+      const body = document.getElementById('login-modal-body');
+
+      title.textContent = success ? 'Successful logins' : 'Failed logins';
+      body.innerHTML = '<div class="modal-status">Loading…</div>';
+      overlay.classList.remove('hidden');
+
+      try {
+        const res = await fetch(`/api/admin/analytics/login-attempts?success=${success}&limit=100`, {
+          headers: { 'x-admin-key': getKey() },
+        });
+        if (!res.ok) throw new Error('Failed to load (HTTP ' + res.status + ')');
+        const json = await res.json();
+        if (!json.success || !Array.isArray(json.data)) throw new Error('Unexpected response');
+
+        if (json.data.length === 0) {
+          body.innerHTML = '<div class="modal-empty">No records found.</div>';
+          return;
+        }
+
+        body.innerHTML = '<ul class="modal-list">' + json.data.map((row) => {
+          const typeLabel = row.userType === 'service_provider' ? 'Service provider' : 'Consumer';
+          const nameLabel = row.name ? escapeHtml(row.name) : 'Unknown user';
+          const contact = row.contactNo ? escapeHtml(row.contactNo) : '—';
+          return `
+            <li>
+              <div class="who">
+                <span class="who-name">${nameLabel} <span style="font-weight:400;color:var(--text-muted)">· ${typeLabel}</span></span>
+                <span class="who-contact">${contact}</span>
+              </div>
+              <span class="when">${formatDateTime(row.createdAt)}</span>
+            </li>
+          `;
+        }).join('') + '</ul>';
+      } catch (err) {
+        body.innerHTML = `<div class="modal-status">${escapeHtml(err instanceof Error ? err.message : 'Failed to load')}</div>`;
+      }
+    }
+
+    function closeLoginModal() {
+      document.getElementById('login-modal').classList.add('hidden');
     }
 
     function renderCharts(data) {
@@ -888,6 +1082,14 @@
       Object.keys(charts).forEach(destroyChart);
       showGate();
       document.getElementById('admin-key').value = '';
+    });
+
+    document.getElementById('login-modal-close').addEventListener('click', closeLoginModal);
+    document.getElementById('login-modal').addEventListener('click', (e) => {
+      if (e.target.id === 'login-modal') closeLoginModal();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeLoginModal();
     });
 
     if (getKey()) loadAnalytics();

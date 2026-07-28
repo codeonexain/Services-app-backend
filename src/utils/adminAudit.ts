@@ -19,7 +19,8 @@ export type AdminAuditAction =
   | 'admin.analytics_growth_trends'
   | 'admin.analytics_error_tracking'
   | 'admin.analytics_file_uploads'
-  | 'admin.analytics_overview';
+  | 'admin.analytics_overview'
+  | 'admin.analytics_login_attempts';
 
 export function logAdminAction(
   action: AdminAuditAction,
