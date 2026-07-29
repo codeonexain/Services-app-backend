@@ -81,8 +81,7 @@ app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 setupSwagger(app);
 applyRequestLogging(app);
 
-# Custom route handler for root - API-only in production.
-# Marketing site is served by Caddy from /root/hojaega/hojaega-site.
+// Root is API-only; the marketing site is served by Caddy from hojaega-site.
 app.get('/', (req: Request, res: Response) => {
   res.json({
     message: 'Hojaega API',
