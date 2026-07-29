@@ -116,10 +116,44 @@ docker system prune -f
 
 ## Deployment
 - Automatic via GitHub Actions on push to `main`
-- Workflow: `.github/workflows/deploy.yml`
+- Workflow: `.github/workflows/deploy-prod.yml`
 - **Migration strategy**: migrations run in a dedicated `migrate` docker-compose service that exits cleanly before the `backend` service starts. This prevents the app from crashing if a migration fails — the migration failure is isolated and visible in logs without taking down the backend.
 - Startup order: `db` (healthy) → `migrate` (completed successfully) → `backend` (starts)
 - The `backend` container only runs `node dist/index.prod.js` — no migration logic inside it.
+
+## Website (hojaega.pk static site)
+
+> **Cutover order:** update Caddy to serve `/root/hojaega/hojaega-site` **before** deploying a backend build that no longer contains marketing HTML. Otherwise `hojaega.pk` pages will 404 until Caddy is fixed.
+
+Marketing/legal/analytics HTML is **not** served by the backend anymore.
+
+| Item | Value |
+|------|--------|
+| Local repo | `F:/Desktop/Projects/Website/hojaega-site` |
+| Server path | `/root/hojaega/hojaega-site` |
+| Caddy mount | `/root/hojaega/hojaega-site` → `/srv/hojaega-site` (read-only) |
+| Deploy workflow | website repo `.github/workflows/deploy-prod.yml` (git pull only) |
+| Example Caddyfile | website repo `Caddyfile.example` |
+| Example Caddy compose | website repo `docker-compose.caddy.example.yml` |
+
+**Caddy responsibilities**
+- `file_server` for static pages (`/`, `/about.html`, `/delete-account.html`, `/analytics`, …)
+- `rewrite /` → `/coming-soon.html` until launch
+- `reverse_proxy` `/api*`, `/socket.io*`, `/health` → `hojaega-backend:3000`
+
+**One-time cutover on the server**
+```bash
+git clone <hojaega-site-github-url> /root/hojaega/hojaega-site
+# 1) Update Caddyfile from Caddyfile.example
+# 2) Mount site volume on hojaega_caddy
+# 3) docker exec hojaega_caddy caddy reload --config /etc/caddy/Caddyfile
+# 4) Verify https://hojaega.pk/ and https://hojaega.pk/api/ (or /health)
+# 5) Then deploy backend without marketing public assets
+```
+
+**GitHub secrets on the website repo:** `SERVER_HOST`, `SERVER_USER`, `SSH_PRIVATE_KEY`, optional `SERVER_PORT`.
+
+Backend still owns `public/uploads` (CNIC / profile images via Docker volume `uploads`).
 
 ## Root Cause: Why Migrations Sometimes Fail on Production
 

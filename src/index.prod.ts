@@ -8,7 +8,6 @@ import consumerRoutes from './routes/consumerRoutes';
 import authRoutes from './routes/authRoutes';
 import { prismaService } from './services/prisma.service';
 import { setupSwagger } from './swagger';
-import path from 'path';
 import { applyCors, applySecurityMiddleware, applyRequestLogging } from './middleware/security';
 import smsRoutes from './routes/smsRoutes';
 import reviewRoutes from './routes/reviewRoutes';
@@ -82,20 +81,15 @@ app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 setupSwagger(app);
 applyRequestLogging(app);
 
-// Custom route handler for root - must come BEFORE static middleware
+# Custom route handler for root - API-only in production.
+# Marketing site is served by Caddy from /root/hojaega/hojaega-site.
 app.get('/', (req: Request, res: Response) => {
-  // During development - show coming soon page
-  res.sendFile(path.join(__dirname, '../public', 'coming-soon.html'));
-  
-  // When ready to launch - switch to full landing page
-  // res.sendFile(path.join(__dirname, '../public', 'index.html'));
+  res.json({
+    message: 'Hojaega API',
+    health: '/health',
+    api: '/api',
+  });
 });
-
-app.get(['/analytics', '/analytics.html'], (req: Request, res: Response) => {
-  res.sendFile(path.join(__dirname, '../public', 'analytics.html'));
-});
-
-app.use(express.static(path.join(__dirname, '../public')));
 
 // Uploaded files served via GET /api/admin/uploads/file/:filename (admin auth required)
 
