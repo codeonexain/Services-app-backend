@@ -13,11 +13,8 @@ import {
   nextFailedLoginState,
   successfulLoginReset,
 } from '../utils/accountLockout';
-import {
-  contactNoWhereClause,
-  toCanonicalContactNo,
-  validateContactNo,
-} from '../utils/contactNo';
+import { validateContactNo } from '../utils/contactNo';
+import { validateEmail } from '../utils/email';
 import { logError } from '../utils/logger';
 import { forgotPasswordLimiter, signInLimiter } from '../middleware/rateLimiters';
 import { recordLoginAttempt } from '../utils/loginAttempt';
@@ -27,90 +24,90 @@ const router = express.Router();
 // Create consumer
 router.post('/consumer-create', async (req, res) => {
   try {
-    const { name, city, contactNo, pin, fcmToken }: CreateConsumerDto & { fcmToken?: string } = req.body;
+    const { name, city, email: rawEmail, contactNo, pin, fcmToken }: CreateConsumerDto & {
+      fcmToken?: string;
+    } = req.body;
 
-    // Validate required fields
-    if (!name || !city || !contactNo || !pin) {
-      return res.status(400).json({ 
-        error: 'Name, city, contact number and pin are required',
-        message: 'Name, city, contact number and pin fields must be provided'
-      });
-    }
-
-    // Validate name (not empty)
-    if (name.trim().length === 0) {
-      return res.status(400).json({ 
-        error: 'Name cannot be empty',
-        message: 'Name must contain valid characters'
-      });
-    }
-
-    // Validate city (not empty)
-    if (city.trim().length === 0) {
-      return res.status(400).json({ 
-        error: 'City cannot be empty',
-        message: 'City must contain valid characters'
-      });
-    }
-
-    // Validate contact number (not empty)
-    if (contactNo.trim().length === 0) {
-      return res.status(400).json({ 
-        error: 'Contact number cannot be empty',
-        message: 'Contact number must contain valid characters'
-      });
-    }
-
-    const phoneCheck = validateContactNo(contactNo);
-    if (!phoneCheck.ok) {
+    if (!name || !city || !rawEmail || !pin) {
       return res.status(400).json({
-        error: 'Invalid contact number format',
-        message: phoneCheck.message,
+        error: 'Name, city, email and pin are required',
+        message: 'Name, city, email and pin fields must be provided',
       });
     }
-    const canonicalContactNo = phoneCheck.canonical;
 
-    // Check if contact number already exists
+    if (name.trim().length === 0) {
+      return res.status(400).json({
+        error: 'Name cannot be empty',
+        message: 'Name must contain valid characters',
+      });
+    }
+
+    if (city.trim().length === 0) {
+      return res.status(400).json({
+        error: 'City cannot be empty',
+        message: 'City must contain valid characters',
+      });
+    }
+
+    const emailCheck = validateEmail(rawEmail);
+    if (!emailCheck.ok) {
+      return res.status(400).json({
+        error: 'Invalid email',
+        message: emailCheck.message,
+      });
+    }
+    const email = emailCheck.email;
+
+    let canonicalContactNo: string | null = null;
+    if (contactNo !== undefined && contactNo !== null && String(contactNo).trim() !== '') {
+      const phoneCheck = validateContactNo(String(contactNo));
+      if (!phoneCheck.ok) {
+        return res.status(400).json({
+          error: 'Invalid contact number format',
+          message: phoneCheck.message,
+        });
+      }
+      canonicalContactNo = phoneCheck.canonical;
+    }
+
     const existingConsumer = await prismaService.getPrismaClient().consumer.findFirst({
-      where: contactNoWhereClause(canonicalContactNo),
+      where: { email },
     });
 
     if (existingConsumer) {
-      return res.status(400).json({ 
-        error: 'Contact number already exists',
-        message: 'A consumer with this contact number already exists'
+      return res.status(400).json({
+        error: 'Email already exists',
+        message: 'A consumer with this email already exists',
       });
     }
 
-    const otpCheck = await assertRegistrationOtpVerified(canonicalContactNo);
+    const otpCheck = await assertRegistrationOtpVerified(email);
     if (!otpCheck.ok) {
       return res.status(403).json({
-        error: 'Phone not verified',
+        error: 'Email not verified',
         message: otpCheck.message,
       });
     }
 
-    // Validate pin format (exactly 4 digits)
     if (!/^[0-9]{4}$/.test(pin)) {
-      return res.status(400).json({ 
+      return res.status(400).json({
         error: 'Invalid pin format',
-        message: 'Pin must be exactly 4 digits (0-9)'
+        message: 'Pin must be exactly 4 digits (0-9)',
       });
     }
 
-    // Hash the PIN before saving
     const saltRounds = 10;
     const hashedPin = await bcrypt.hash(pin, saltRounds);
 
-    // Create consumer with all provided data
     const consumer = await prismaService.getPrismaClient().consumer.create({
       data: {
         name: name.trim(),
         city: city.trim(),
+        email,
         contactNo: canonicalContactNo,
         pin: hashedPin,
-        ...(fcmToken ? { fcmToken: String(fcmToken) } : {})
-      }
+        ...(fcmToken ? { fcmToken: String(fcmToken) } : {}),
+      },
     });
 
     res.status(201).json({
@@ -120,17 +117,17 @@ router.post('/consumer-create', async (req, res) => {
         id: consumer.id,
         name: consumer.name,
         city: consumer.city,
+        email: consumer.email,
         contactNo: consumer.contactNo,
         createdAt: consumer.createdAt,
         updatedAt: consumer.updatedAt,
       }),
     });
-
   } catch (error) {
     console.error('Error creating consumer:', error);
-    res.status(500).json({ 
+    res.status(500).json({
       error: 'Internal server error',
-      message: 'Failed to create consumer. Please try again later.'
+      message: 'Failed to create consumer. Please try again later.',
     });
   }
 });
@@ -138,38 +135,45 @@ router.post('/consumer-create', async (req, res) => {
 // Sign in consumer
 router.post('/consumer-signin', signInLimiter, async (req, res) => {
   try {
-    const { contactNo, pin, fcmToken } = req.body;
+    const { email: rawEmail, pin, fcmToken } = req.body;
 
-    // Validate required fields
-    if (!contactNo || !pin) {
+    if (!rawEmail || !pin) {
       return res.status(400).json({
-        error: 'Contact number and PIN are required',
-        message: 'Both contactNo and pin must be provided'
+        error: 'Email and PIN are required',
+        message: 'Both email and pin must be provided',
       });
     }
 
-    // Validate pin format (exactly 4 digits)
     const pinString = String(pin);
     if (!/^[0-9]{4}$/.test(pinString)) {
       return res.status(400).json({
         error: 'Invalid pin format',
-        message: 'PIN must be exactly 4 digits (0-9)'
+        message: 'PIN must be exactly 4 digits (0-9)',
       });
     }
 
+    const emailCheck = validateEmail(rawEmail);
+    if (!emailCheck.ok) {
+      return res.status(400).json({
+        error: 'Invalid email',
+        message: emailCheck.message,
+      });
+    }
+    const email = emailCheck.email;
+
     const consumer = await prismaService.getPrismaClient().consumer.findFirst({
-      where: contactNoWhereClause(String(contactNo)),
+      where: { email },
     });
 
     if (!consumer) {
       await recordLoginAttempt({
         userType: 'consumer',
         success: false,
-        contactNo: String(contactNo),
+        email,
       });
       return res.status(401).json({
         error: 'Invalid credentials',
-        message: 'Invalid contact number or PIN',
+        message: 'Invalid email or PIN',
       });
     }
 
@@ -189,6 +193,7 @@ router.post('/consumer-signin', signInLimiter, async (req, res) => {
         userType: 'consumer',
         success: false,
         userId: consumer.id,
+        email: consumer.email,
         contactNo: consumer.contactNo,
       });
       if (lockState.lockedUntil) {
@@ -197,7 +202,7 @@ router.post('/consumer-signin', signInLimiter, async (req, res) => {
       }
       return res.status(401).json({
         error: 'Invalid credentials',
-        message: 'Invalid contact number or PIN',
+        message: 'Invalid email or PIN',
       });
     }
 
@@ -213,13 +218,15 @@ router.post('/consumer-signin', signInLimiter, async (req, res) => {
       userType: 'consumer',
       success: true,
       userId: consumer.id,
+      email: consumer.email,
       contactNo: consumer.contactNo,
     });
 
     const tokenClaims = {
       sub: consumer.id,
       type: 'consumer' as const,
-      contactNo: consumer.contactNo,
+      email: consumer.email,
+      ...(consumer.contactNo ? { contactNo: consumer.contactNo } : {}),
     };
     const token = signAccessToken(tokenClaims);
     const refreshToken = signRefreshToken(tokenClaims);
@@ -233,19 +240,19 @@ router.post('/consumer-signin', signInLimiter, async (req, res) => {
         id: consumer.id,
         name: consumer.name,
         city: consumer.city,
+        email: consumer.email,
         contactNo: consumer.contactNo,
         fcmToken: fcmToken || consumer.fcmToken,
         createdAt: consumer.createdAt,
         updatedAt: consumer.updatedAt,
       }),
     });
-
   } catch (error) {
     logError('consumer-signin', error, { requestBody: req.body as Record<string, unknown> });
-    res.status(500).json({ 
+    res.status(500).json({
       error: 'Internal server error',
       message: 'Failed to sign in consumer. Please try again later.',
-      details: error instanceof Error ? error.message : 'Unknown error'
+      details: error instanceof Error ? error.message : 'Unknown error',
     });
   }
 });
@@ -253,29 +260,34 @@ router.post('/consumer-signin', signInLimiter, async (req, res) => {
 // Forgot password - Reset PIN (Unified for both consumers and service providers)
 router.post('/forgot-password', forgotPasswordLimiter, validateForgotPassword, async (req, res) => {
   try {
-    const { contactNo, newPin, otpCode } = req.body;
+    const { email: rawEmail, newPin, otpCode } = req.body;
 
-    // Validate required fields
-    if (!contactNo || !newPin || !otpCode) {
+    if (!rawEmail || !newPin || !otpCode) {
       return res.status(400).json({
-        error: 'Contact number, new PIN, and OTP code are required',
-        message: 'All three fields must be provided: contactNo, newPin, and otpCode'
+        error: 'Email, new PIN, and OTP code are required',
+        message: 'All three fields must be provided: email, newPin, and otpCode',
       });
     }
 
-    // Validate new PIN format (exactly 4 digits)
     if (!/^[0-9]{4}$/.test(newPin)) {
       return res.status(400).json({
         error: 'Invalid PIN format',
-        message: 'New PIN must be exactly 4 digits (0-9)'
+        message: 'New PIN must be exactly 4 digits (0-9)',
       });
     }
 
-    const canonicalContactNo = toCanonicalContactNo(String(contactNo));
+    const emailCheck = validateEmail(rawEmail);
+    if (!emailCheck.ok) {
+      return res.status(400).json({
+        error: 'Invalid email',
+        message: emailCheck.message,
+      });
+    }
+    const email = emailCheck.email;
 
     const otpRecord = await prismaService.getPrismaClient().otpCode.findFirst({
       where: {
-        ...contactNoWhereClause(canonicalContactNo),
+        email,
         purpose: 'PIN_RESET',
         consumedAt: null,
       },
@@ -285,54 +297,50 @@ router.post('/forgot-password', forgotPasswordLimiter, validateForgotPassword, a
     if (!otpRecord) {
       return res.status(404).json({
         error: 'No active OTP found',
-        message: 'Please request a new PIN reset OTP'
+        message: 'Please request a new PIN reset OTP',
       });
     }
 
     if (otpRecord.expiresAt.getTime() < Date.now()) {
       return res.status(400).json({
         error: 'OTP expired',
-        message: 'OTP has expired. Please request a new one'
+        message: 'OTP has expired. Please request a new one',
       });
     }
 
-    // Verify OTP code
     const isOtpValid = await bcrypt.compare(String(otpCode), otpRecord.codeHash);
     if (!isOtpValid) {
-      // Update attempts count
       await prismaService.getPrismaClient().otpCode.update({
         where: { id: otpRecord.id },
-        data: { attempts: otpRecord.attempts + 1 }
+        data: { attempts: otpRecord.attempts + 1 },
       });
       return res.status(401).json({
         error: 'Invalid OTP',
-        message: 'OTP code is incorrect'
+        message: 'OTP code is incorrect',
       });
     }
 
     let consumer = await prismaService.getPrismaClient().consumer.findFirst({
-      where: contactNoWhereClause(canonicalContactNo),
+      where: { email },
     });
 
     let serviceProvider = null;
     if (!consumer) {
       serviceProvider = await prismaService.getPrismaClient().serviceProvider.findFirst({
-        where: contactNoWhereClause(canonicalContactNo),
+        where: { email },
       });
     }
 
     if (!consumer && !serviceProvider) {
       return res.status(404).json({
         error: 'User not found',
-        message: 'No user found with this contact number'
+        message: 'No user found with this email',
       });
     }
 
-    // Hash the new PIN
     const saltRounds = 10;
     const hashedNewPin = await bcrypt.hash(newPin, saltRounds);
 
-    // Update the PIN based on user type
     if (consumer) {
       await prismaService.getPrismaClient().consumer.update({
         where: { id: consumer.id },
@@ -345,24 +353,22 @@ router.post('/forgot-password', forgotPasswordLimiter, validateForgotPassword, a
       });
     }
 
-    // Mark OTP as consumed
     await prismaService.getPrismaClient().otpCode.update({
       where: { id: otpRecord.id },
-      data: { consumedAt: new Date() }
+      data: { consumedAt: new Date() },
     });
 
     res.json({
       success: true,
       message: 'PIN updated successfully',
       userType: consumer ? 'consumer' : 'serviceProvider',
-      contactNo: String(contactNo)
+      email,
     });
-
   } catch (error) {
     console.error('Error updating PIN:', error);
     res.status(500).json({
       error: 'Internal server error',
-      message: 'Failed to update PIN. Please try again later.'
+      message: 'Failed to update PIN. Please try again later.',
     });
   }
 });

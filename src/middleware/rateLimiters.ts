@@ -1,9 +1,9 @@
 import rateLimit from 'express-rate-limit';
 import { Request } from 'express';
 
-function contactNoKey(req: Request): string {
-  const body = req.body as { contactNo?: string } | undefined;
-  return body?.contactNo ? String(body.contactNo) : req.ip || 'unknown';
+function emailKey(req: Request): string {
+  const body = req.body as { email?: string } | undefined;
+  return body?.email ? String(body.email).trim().toLowerCase() : req.ip || 'unknown';
 }
 
 /// Rate-limit key that isolates each authenticated user by their bearer token,
@@ -69,19 +69,19 @@ export const refreshLimiter = rateLimit({
 export const otpRequestLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
   max: 3,
-  keyGenerator: contactNoKey,
+  keyGenerator: emailKey,
   standardHeaders: true,
   legacyHeaders: false,
   message: {
     success: false,
-    message: 'Too many OTP requests for this number. Try again in an hour.',
+    message: 'Too many OTP requests for this email. Try again in an hour.',
   },
 });
 
 export const otpVerifyLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 10,
-  keyGenerator: contactNoKey,
+  keyGenerator: emailKey,
   standardHeaders: true,
   legacyHeaders: false,
   message: {
@@ -93,12 +93,12 @@ export const otpVerifyLimiter = rateLimit({
 export const forgotPasswordLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
   max: 5,
-  keyGenerator: contactNoKey,
+  keyGenerator: emailKey,
   standardHeaders: true,
   legacyHeaders: false,
   message: {
     error: 'Too many requests',
-    message: 'Too many password reset attempts for this number. Try again in an hour.',
+    message: 'Too many password reset attempts for this email. Try again in an hour.',
   },
 });
 

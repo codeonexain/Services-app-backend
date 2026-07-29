@@ -33,7 +33,8 @@ COPY --from=build /app/dist ./dist
 COPY --from=build /app/screenshots ./screenshots
 COPY --from=build /app/prisma ./prisma
 COPY --from=build /app/swagger.json ./swagger.json
-COPY --from=build /app/src/public ./public
+# Marketing site is served by Caddy from hojaega-site; backend only needs uploads.
+RUN mkdir -p public/uploads/cnic
 
 # Install prod dependencies only
 RUN npm ci --omit=dev

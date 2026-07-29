@@ -237,6 +237,7 @@ router.get('/consumers', async (req: Request, res: Response) => {
         name: true,
         city: true,
         contactNo: true,
+        email: true,
         createdAt: true,
         updatedAt: true,
         lastLoginAt: true,
@@ -261,6 +262,7 @@ router.get('/service-providers', async (req: Request, res: Response) => {
         city: true,
         skillset: true,
         contactNo: true,
+        email: true,
         isActive: true,
         status: true,
         createdAt: true,
@@ -853,6 +855,7 @@ if (process.env.NODE_ENV !== 'production' && process.env.ENABLE_DEV_SEED === 'tr
           name: 'Test Consumer',
           city: 'Test City',
           pin: '0000',
+          email: `seed.consumer.${Date.now()}@hojaega.local`,
           contactNo: '0000000000'
         }
       });
@@ -863,6 +866,7 @@ if (process.env.NODE_ENV !== 'production' && process.env.ENABLE_DEV_SEED === 'tr
           name: 'Test Provider',
           city: 'Test City',
           skillset: 'Testing',
+          email: `seed.sp.${Date.now()}@hojaega.local`,
           contactNo: '1111111111'
         }
       });

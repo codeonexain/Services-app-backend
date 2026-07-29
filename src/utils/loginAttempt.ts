@@ -6,6 +6,7 @@ export async function recordLoginAttempt(params: {
   userType: LoginUserType;
   success: boolean;
   userId?: number | null;
+  email?: string | null;
   contactNo?: string | null;
 }): Promise<void> {
   try {
@@ -14,6 +15,7 @@ export async function recordLoginAttempt(params: {
         userType: params.userType,
         success: params.success,
         userId: params.userId ?? null,
+        email: params.email ?? null,
         contactNo: params.contactNo ?? null,
       },
     });
