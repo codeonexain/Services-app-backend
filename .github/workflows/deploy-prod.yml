@@ -44,8 +44,11 @@ jobs:
               exit 1
             fi
             docker compose --env-file .env.prod -f docker-compose.prod.yml build backend migrate
+            # Clear any leftover one-shot migrate container so `run` can't hit a name conflict.
+            docker compose --env-file .env.prod -f docker-compose.prod.yml rm -fs migrate || true
             docker compose --env-file .env.prod -f docker-compose.prod.yml run --rm migrate
-            docker compose --env-file .env.prod -f docker-compose.prod.yml up -d
+            # Only long-running services here; migrate already ran above.
+            docker compose --env-file .env.prod -f docker-compose.prod.yml up -d db backend
             for i in $(seq 1 30); do
               if docker exec hojaega-backend curl -sf http://localhost:3000/health >/dev/null 2>&1; then
                 echo "Health check passed"
