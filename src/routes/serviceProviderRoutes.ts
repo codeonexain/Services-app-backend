@@ -12,7 +12,11 @@ import fs from 'fs';
 import { SmsService } from '../sms/sms.module';
 import { assertRegistrationOtpVerified } from '../services/registrationOtp.service';
 import { PAKISTAN_CITIES, mergeCityLists } from '../constants/pakistanCities';
-import { SERVICE_PROVIDER_SKILLS } from '../constants/serviceProviderSkills';
+import {
+  SERVICE_PROVIDER_SKILLS,
+  SKILL_GROUPS,
+  normalizeSkill,
+} from '../constants/serviceProviderSkills';
 import { sanitizeServiceProvider } from '../utils/sanitizeResponse';
 import { isProductionEnv } from '../utils/env';
 import { signAccessToken, signRefreshToken } from '../utils/jwt';
@@ -687,16 +691,7 @@ router.post('/sp-create', handleRegistrationUpload, validateServiceProvider, asy
     return res.status(400).json({ success: false, message: 'CNIC verification failed. Please re-upload a clear CNIC image.' });
   }
 
-    // Validate skillset: max 3 skills allowed (comma-separated)
-    if (skillset) {
-      const skillsArr = skillset.split(',').map(s => s.trim()).filter(s => s);
-      if (skillsArr.length > 3) {
-        return res.status(400).json({
-          success: false,
-          message: 'You can select up to 3 services only.'
-        });
-      }
-    }
+    // skillset is validated, canonicalized, and capped by validateServiceProvider
 
     // Validate 4-digit PIN
     if (pin && !/^[0-9]{4}$/.test(pin)) {
@@ -815,16 +810,7 @@ router.put('/sp-update/:id', requireAuth, requireUserType('service_provider'), r
       }
     }
 
-    // Validate skillset: max 3 skills allowed (comma-separated)
-    if (skillset) {
-      const skillsArr = skillset.split(',').map(s => s.trim()).filter(s => s);
-      if (skillsArr.length > 3) {
-        return res.status(400).json({
-          success: false,
-          message: 'You can select up to 3 services only.'
-        });
-      }
-    }
+    // skillset is validated, canonicalized, and capped by validateServiceProvider
 
     // Validate 4-digit PIN
     if (pin && !/^[0-9]{4}$/.test(pin)) {
@@ -960,15 +946,33 @@ router.post('/sp-filter', async (req: FilterRequest, res: Response) => {
       orderBy: { createdAt: 'desc' }
     });
     
+    // Lower-case the query terms once rather than per provider.
+    const cityTerm = typeof city === 'string' ? city.trim().toLowerCase() : '';
+    const nameTerm = typeof name === 'string' ? name.trim().toLowerCase() : '';
+    const skillsetTerm = typeof skillset === 'string' ? skillset.trim().toLowerCase() : '';
+    const searchTerm = typeof search === 'string' ? search.trim().toLowerCase() : '';
+
+    // Resolve Roman-Urdu and synonym terms to a canonical skill, so a search for
+    // "bijli wala" or "AC wala" still finds Electricians and AC Technicians.
+    const skillsetCanonical = normalizeSkill(skillsetTerm)?.toLowerCase() ?? '';
+    const searchCanonical = normalizeSkill(searchTerm)?.toLowerCase() ?? '';
+
     const filteredProviders = serviceProviders.filter((provider: any) => {
-      const matchesCity = city ? provider.city.toLowerCase().includes(city.toLowerCase()) : true;
-      const matchesSkillset = skillset ? provider.skillset.toLowerCase().includes(skillset.toLowerCase()) : true;
+      const providerSkills = (provider.skillset || '').toLowerCase();
+
+      const matchesCity = cityTerm ? provider.city.toLowerCase().includes(cityTerm) : true;
+      const matchesSkillset = skillsetTerm
+        ? providerSkills.includes(skillsetTerm) ||
+          (!!skillsetCanonical && providerSkills.includes(skillsetCanonical))
+        : true;
       const matchesExperience = experience ? provider.experience === experience : true;
-      const matchesName = name ? provider.name.toLowerCase().includes(name.toLowerCase()) : true;
-      const matchesSearch = search ? 
-        provider.name.toLowerCase().includes(search.toLowerCase()) || 
-        provider.city.toLowerCase().includes(search.toLowerCase()) || 
-        provider.skillset.toLowerCase().includes(search.toLowerCase()) : true;
+      const matchesName = nameTerm ? provider.name.toLowerCase().includes(nameTerm) : true;
+      const matchesSearch = searchTerm
+        ? provider.name.toLowerCase().includes(searchTerm) ||
+          provider.city.toLowerCase().includes(searchTerm) ||
+          providerSkills.includes(searchTerm) ||
+          (!!searchCanonical && providerSkills.includes(searchCanonical))
+        : true;
 
       return matchesCity && matchesSkillset && matchesExperience && matchesName && matchesSearch;
     });
@@ -1065,7 +1069,12 @@ router.get('/sp-skills', async (_req: Request, res: Response) => {
     const skills = [...SERVICE_PROVIDER_SKILLS];
     res.json({
       success: true,
+      // `data` stays a flat array for existing clients; `groups` is additive.
       data: skills,
+      groups: SKILL_GROUPS.map((group) => ({
+        name: group.name,
+        skills: [...group.skills],
+      })),
       count: skills.length,
       message: 'Service provider skills retrieved successfully',
     });

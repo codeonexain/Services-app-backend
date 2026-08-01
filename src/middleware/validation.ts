@@ -1,14 +1,34 @@
 import { Request, Response, NextFunction } from 'express';
+import {
+  MAX_SKILLS_PER_PROVIDER,
+  normalizeSkillset,
+} from '../constants/serviceProviderSkills';
+import { cleanupUploadedFiles } from '../utils/imageUpload';
 
 export interface ValidationError {
   field: string;
   message: string;
 }
 
+/**
+ * Multer writes uploads to disk before validation runs, so a rejected request
+ * would otherwise leave orphaned CNIC/profile images behind.
+ */
+function discardUploads(req: Request): void {
+  const files = req.files;
+  if (!files) return;
+
+  const uploaded = Array.isArray(files)
+    ? files
+    : Object.values(files).flat();
+  cleanupUploadedFiles(uploaded);
+}
+
 export const validateServiceProvider = (req: Request, res: Response, next: NextFunction) => {
   const errors: ValidationError[] = [];
 
   if (!req.body || typeof req.body !== 'object') {
+    discardUploads(req);
     return res.status(400).json({ errors: [{ field: 'body', message: 'Request body is missing or invalid. Ensure Content-Type is application/json.' }] });
   }
 
@@ -32,11 +52,29 @@ export const validateServiceProvider = (req: Request, res: Response, next: NextF
     errors.push({ field: 'city', message: 'City cannot exceed 100 characters' });
   }
 
-  // Skillset validation
+  // Skillset validation — must resolve to canonical skills from the published list.
+  // On success req.body.skillset is rewritten to its canonical form so routes persist
+  // consistent values (e.g. "tiling, bijli wala" -> "Tiler, Electrician").
   if (!skillset || typeof skillset !== 'string') {
     errors.push({ field: 'skillset', message: 'Skillset is required and must be a string' });
-  } else if (skillset.trim().length < 5) {
-    errors.push({ field: 'skillset', message: 'Skillset must be at least 5 characters long' });
+  } else {
+    const { skills, unknown } = normalizeSkillset(skillset);
+
+    if (unknown.length > 0) {
+      errors.push({
+        field: 'skillset',
+        message: `Unrecognized service(s): ${unknown.join(', ')}. Choose from the services list.`,
+      });
+    } else if (skills.length === 0) {
+      errors.push({ field: 'skillset', message: 'At least one service is required' });
+    } else if (skills.length > MAX_SKILLS_PER_PROVIDER) {
+      errors.push({
+        field: 'skillset',
+        message: `You can select up to ${MAX_SKILLS_PER_PROVIDER} services only`,
+      });
+    } else {
+      req.body.skillset = skills.join(', ');
+    }
   }
 
   // Contact number validation
@@ -64,9 +102,12 @@ export const validateServiceProvider = (req: Request, res: Response, next: NextF
   }
 
   if (errors.length > 0) {
+    discardUploads(req);
     return res.status(400).json({
       success: false,
-      message: 'Validation failed',
+      // Clients surface only `message`, so lead with the first specific problem
+      // rather than a generic "Validation failed".
+      message: errors[0]?.message ?? 'Validation failed',
       errors
     });
   }

@@ -17,7 +17,8 @@
     "db:studio": "npx prisma studio",
     "db:deploy": "npx prisma migrate deploy",
     "render:build": "npm install && npm run build && npx prisma generate",
-    "db:seed": "ts-node-dev --transpile-only prisma/seed.ts"
+    "db:seed": "ts-node-dev --transpile-only prisma/seed.ts",
+    "db:normalize-skills": "ts-node --transpile-only src/scripts/normalizeSkillsets.ts"
   },
   "prisma": {
     "seed": "ts-node-dev --transpile-only prisma/seed.ts"
