@@ -1,16 +1,19 @@
 import { OtpPurpose } from '@prisma/client';
 import { prismaService } from './prisma.service';
-import { contactNoWhereClause } from '../utils/contactNo';
+import { toCanonicalEmail } from '../utils/email';
 
 const REGISTRATION_OTP_WINDOW_MS = 15 * 60 * 1000;
 
-export async function assertRegistrationOtpVerified(contactNo: string): Promise<{ ok: true } | { ok: false; message: string }> {
+export async function assertRegistrationOtpVerified(
+  email: string,
+): Promise<{ ok: true } | { ok: false; message: string }> {
+  const canonicalEmail = toCanonicalEmail(email);
   const since = new Date(Date.now() - REGISTRATION_OTP_WINDOW_MS);
   const prisma = prismaService.getPrismaClient();
 
   const record = await prisma.otpCode.findFirst({
     where: {
-      ...contactNoWhereClause(contactNo),
+      email: canonicalEmail,
       purpose: OtpPurpose.GENERIC,
       consumedAt: { not: null, gte: since },
     },
@@ -20,7 +23,7 @@ export async function assertRegistrationOtpVerified(contactNo: string): Promise<
   if (!record) {
     return {
       ok: false,
-      message: 'Phone number not verified. Complete OTP verification before registering.',
+      message: 'Email not verified. Complete OTP verification before registering.',
     };
   }
 

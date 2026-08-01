@@ -63,7 +63,8 @@ router.post('/auth/refresh', refreshLimiter, async (req, res) => {
     const claims = {
       sub: account.id,
       type: payload.type,
-      contactNo: account.contactNo,
+      email: account.email,
+      ...(account.contactNo ? { contactNo: account.contactNo } : {}),
     };
 
     return res.json({

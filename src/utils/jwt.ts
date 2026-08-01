@@ -6,7 +6,8 @@ export type UserType = 'consumer' | 'service_provider';
 export interface AuthTokenPayload {
   sub: number;
   type: UserType;
-  contactNo: string;
+  email: string;
+  contactNo?: string;
 }
 
 const DEFAULT_EXPIRY = '24h';
@@ -50,35 +51,41 @@ function decodeToken(token: string): AuthTokenPayload & { scope: TokenScope | un
     throw new jwt.JsonWebTokenError('Invalid token payload');
   }
 
-  const { sub, type, contactNo, scope } = decoded as unknown as AuthTokenPayload & {
+  const { sub, type, email, contactNo, scope } = decoded as unknown as AuthTokenPayload & {
     scope?: TokenScope;
   };
-  if (!sub || !type || !contactNo) {
+  if (!sub || !type || !email) {
     throw new jwt.JsonWebTokenError('Invalid token payload');
   }
   if (type !== 'consumer' && type !== 'service_provider') {
     throw new jwt.JsonWebTokenError('Invalid user type in token');
   }
 
-  return { sub: Number(sub), type, contactNo: String(contactNo), scope };
+  return {
+    sub: Number(sub),
+    type,
+    email: String(email),
+    ...(contactNo ? { contactNo: String(contactNo) } : {}),
+    scope,
+  };
 }
 
 export function verifyAccessToken(token: string): AuthTokenPayload {
-  const { sub, type, contactNo, scope } = decodeToken(token);
+  const { sub, type, email, contactNo, scope } = decodeToken(token);
   // Reject refresh tokens presented as access tokens. Tokens issued before the
   // refresh feature carry no scope claim and remain valid as access tokens.
   if (scope === 'refresh') {
     throw new jwt.JsonWebTokenError('Refresh token cannot be used for authentication');
   }
-  return { sub, type, contactNo };
+  return { sub, type, email, ...(contactNo ? { contactNo } : {}) };
 }
 
 export function verifyRefreshToken(token: string): AuthTokenPayload {
-  const { sub, type, contactNo, scope } = decodeToken(token);
+  const { sub, type, email, contactNo, scope } = decodeToken(token);
   if (scope !== 'refresh') {
     throw new jwt.JsonWebTokenError('Not a refresh token');
   }
-  return { sub, type, contactNo };
+  return { sub, type, email, ...(contactNo ? { contactNo } : {}) };
 }
 
 export { MAX_AGE_SECONDS };

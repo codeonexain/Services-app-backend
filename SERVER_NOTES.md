@@ -32,12 +32,27 @@ docker exec -it hojaega-backend-db-1 psql -U postgres -d hojaega_db -c "ALTER TA
 ## P0 security (deploy checklist)
 
 1. Set `ADMIN_API_KEY` in `.env.prod` / `.env.qa` (required for admin API + Flutter admin panel).
-2. Run migrations: `npx prisma migrate deploy` (drops plain OTP `code` column, adds `profilePicPath` if pending).
+2. Run migrations: `npx prisma migrate deploy` (includes email identity + `login_attempts`).
 3. Public `/api/uploads` is removed — admin images: `GET /api/admin/uploads/file/:filename` with `x-admin-key`.
-4. `/sms/send` is disabled in production unless `ENABLE_SMS_ROUTE=true`.
-5. Registration requires consumed OTP within 15 minutes (`GENERIC` purpose after `/api/otp/verify`).
+4. `/sms/send` is disabled in production unless `ENABLE_SMS_ROUTE=true`. OTP delivery uses Zoho SMTP (`SMTP_*`), not TextBee.
+5. Registration requires consumed **email** OTP within 15 minutes (`GENERIC` purpose after `/api/otp/verify`).
 6. Rotate secrets and remove `.env.prod`/`.env.qa` from git tracking: `git rm --cached .env.prod .env.qa`
 7. Flutter admin builds: `flutter build apk --dart-define=ADMIN_API_KEY=<same-as-backend>`
+
+## Zoho SMTP (OTP)
+
+Set in `.env.prod` / `.env.qa`:
+
+```
+SMTP_HOST=smtp.zoho.com
+SMTP_PORT=465
+SMTP_SECURE=true
+SMTP_USER=noreply@yourdomain.com
+SMTP_PASS=<zoho-app-password>
+SMTP_FROM=Hojaega <noreply@yourdomain.com>
+```
+
+Use `smtp.zoho.eu` if the mailbox is on Zoho EU. App-store reviewer bypass: `REVIEWER_TEST_EMAIL` + `REVIEWER_TEST_OTP`.
 
 ## P1 JWT auth (deploy checklist)
 
@@ -101,10 +116,44 @@ docker system prune -f
 
 ## Deployment
 - Automatic via GitHub Actions on push to `main`
-- Workflow: `.github/workflows/deploy.yml`
+- Workflow: `.github/workflows/deploy-prod.yml`
 - **Migration strategy**: migrations run in a dedicated `migrate` docker-compose service that exits cleanly before the `backend` service starts. This prevents the app from crashing if a migration fails — the migration failure is isolated and visible in logs without taking down the backend.
 - Startup order: `db` (healthy) → `migrate` (completed successfully) → `backend` (starts)
 - The `backend` container only runs `node dist/index.prod.js` — no migration logic inside it.
+
+## Website (hojaega.pk static site)
+
+> **Cutover order:** update Caddy to serve `/root/hojaega/hojaega-site` **before** deploying a backend build that no longer contains marketing HTML. Otherwise `hojaega.pk` pages will 404 until Caddy is fixed.
+
+Marketing/legal/analytics HTML is **not** served by the backend anymore.
+
+| Item | Value |
+|------|--------|
+| Local repo | `F:/Desktop/Projects/Website/hojaega-site` |
+| Server path | `/root/hojaega/hojaega-site` |
+| Caddy mount | `/root/hojaega/hojaega-site` → `/srv/hojaega-site` (read-only) |
+| Deploy workflow | website repo `.github/workflows/deploy-prod.yml` (git pull only) |
+| Example Caddyfile | website repo `Caddyfile.example` |
+| Example Caddy compose | website repo `docker-compose.caddy.example.yml` |
+
+**Caddy responsibilities**
+- `file_server` for static pages (`/`, `/about.html`, `/delete-account.html`, `/analytics`, …)
+- `rewrite /` → `/coming-soon.html` until launch
+- `reverse_proxy` `/api*`, `/socket.io*`, `/health` → `hojaega-backend:3000`
+
+**One-time cutover on the server**
+```bash
+git clone <hojaega-site-github-url> /root/hojaega/hojaega-site
+# 1) Update Caddyfile from Caddyfile.example
+# 2) Mount site volume on hojaega_caddy
+# 3) docker exec hojaega_caddy caddy reload --config /etc/caddy/Caddyfile
+# 4) Verify https://hojaega.pk/ and https://hojaega.pk/api/ (or /health)
+# 5) Then deploy backend without marketing public assets
+```
+
+**GitHub secrets on the website repo:** `SERVER_HOST`, `SERVER_USER`, `SSH_PRIVATE_KEY`, optional `SERVER_PORT`.
+
+Backend still owns `public/uploads` (CNIC / profile images via Docker volume `uploads`).
 
 ## Root Cause: Why Migrations Sometimes Fail on Production
 

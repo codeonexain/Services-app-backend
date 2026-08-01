@@ -12,7 +12,8 @@ model ServiceProvider {
   name                  String
   city                  String
   skillset              String
-  contactNo             String
+  email                 String                   @unique
+  contactNo             String?
   pin                   String?
   description           String?
   experience            String?
@@ -45,7 +46,8 @@ model Consumer {
   pin           String
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt
-  contactNo     String
+  email         String         @unique
+  contactNo     String?
   fcmToken      String?
   lastLoginAt   DateTime?
   lastSeenAt    DateTime?
@@ -73,7 +75,7 @@ model Review {
 
 model OtpCode {
   id         Int        @id @default(autoincrement())
-  contactNo  String
+  email      String
   purpose    OtpPurpose
   codeHash   String
   expiresAt  DateTime
@@ -81,7 +83,7 @@ model OtpCode {
   consumedAt DateTime?
   attempts   Int        @default(0)
 
-  @@index([contactNo, purpose, expiresAt])
+  @@index([email, purpose, expiresAt])
   @@map("otp_codes")
 }
 
@@ -194,6 +196,7 @@ model LoginAttempt {
   id        Int      @id @default(autoincrement())
   userId    Int?
   userType  String   // consumer | service_provider
+  email     String?
   contactNo String?
   success   Boolean
   createdAt DateTime @default(now())

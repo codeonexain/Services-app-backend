@@ -2,7 +2,8 @@ export interface Consumer {
   id?: number;
   name: string;
   city: string;
-  contactNo: string;
+  email: string;
+  contactNo?: string;
   pin: string;
   fcmToken?: string;
   createdAt?: Date;
@@ -12,7 +13,8 @@ export interface Consumer {
 export interface CreateConsumerDto {
   name: string;
   city: string;
-  contactNo: string;
+  email: string;
+  contactNo?: string;
   pin: string;
 }
 
@@ -20,7 +22,8 @@ export interface ConsumerResponse {
   id: number;
   name: string;
   city: string;
-  contactNo: string;
+  email: string;
+  contactNo?: string | null;
   pin: string;
   fcmToken?: string;
   createdAt: Date;

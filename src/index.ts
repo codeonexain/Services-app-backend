@@ -2,7 +2,6 @@ import 'dotenv/config';
 import express from 'express';
 import { Request, Response } from 'express';
 import { createServer } from 'http';
-import path from 'path';
 import { serviceProviderRoutes } from './routes/serviceProviderRoutes';
 import { otpRoutes } from './routes/otpRoutes';
 import consumerRoutes from './routes/consumerRoutes';
@@ -69,12 +68,6 @@ app.get('/health', (req: Request, res: Response) => {
   });
 });
 
-app.get(['/analytics', '/analytics.html'], (req: Request, res: Response) => {
-  res.sendFile(path.join(__dirname, 'public', 'analytics.html'));
-});
-
-app.use(express.static(path.join(__dirname, 'public')));
-
 app.get('/', (req: Request, res: Response) => {
   res.json({
     message: 'Welcome to Service Provider API',
@@ -84,7 +77,6 @@ app.get('/', (req: Request, res: Response) => {
       health: `http://localhost:${PORT}/health`,
       api: `http://localhost:${PORT}/api`,
       documentation: `http://localhost:${PORT}/api-docs`,
-      analytics: `http://localhost:${PORT}/analytics`,
     },
   });
 });
