@@ -4,6 +4,7 @@ import {
   normalizeSkillset,
 } from '../constants/serviceProviderSkills';
 import { cleanupUploadedFiles } from '../utils/imageUpload';
+import { validateEmail } from '../utils/email';
 
 export interface ValidationError {
   field: string;
