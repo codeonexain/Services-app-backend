@@ -1127,6 +1127,40 @@ router.get('/sp-skills', async (_req: Request, res: Response) => {
   }
 });
 
+// Record a search that returned nothing, so catalogue gaps surface as data
+// rather than guesswork. Fire-and-forget from the client: this must never be
+// able to break search, so every failure still answers 200.
+router.post('/search-miss', async (req: Request, res: Response) => {
+  try {
+    const { query, city, source } = req.body ?? {};
+
+    if (typeof query !== 'string') {
+      return res.status(400).json({ success: false, message: 'query is required' });
+    }
+
+    const trimmed = query.trim().slice(0, 120);
+    // Single characters are keystrokes, not intent.
+    if (trimmed.length < 2) {
+      return res.json({ success: true, message: 'Ignored' });
+    }
+
+    await prismaService.getPrismaClient().searchMiss.create({
+      data: {
+        query: trimmed,
+        city: typeof city === 'string' && city.trim() ? city.trim().slice(0, 100) : null,
+        source: typeof source === 'string' && source.trim() ? source.trim().slice(0, 40) : null,
+      },
+    });
+
+    res.json({ success: true, message: 'Recorded' });
+  } catch (error) {
+    console.error('Error recording search miss:', error);
+    // Deliberately not a 500 — the client ignores the response either way, and
+    // a failed analytics write is not the caller's problem.
+    res.json({ success: true, message: 'Recorded' });
+  }
+});
+
 // Service Provider Sign-in
 router.post('/sp-signin', signInLimiter, async (req: Request, res: Response) => {
   try {
