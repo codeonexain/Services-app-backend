@@ -53,6 +53,8 @@ interface ProviderFixture {
   /** Canonical skills — validated against the skills constant before writing. */
   skills: string[];
   contactNo: string;
+  /** Omitted means the number is public, matching the column default. */
+  showContactNo?: boolean;
   experience: string;
   description: string;
 }
@@ -94,6 +96,8 @@ const PROVIDER_FIXTURES: ProviderFixture[] = [
     city: 'Karachi',
     skills: ['Carpenter', 'Kitchen Cabinet Maker'],
     contactNo: '0321-1000004',
+    // Prefers chat-only enquiries — exercises the hidden-number path.
+    showContactNo: false,
     experience: '12 years',
     description:
       'Custom kitchen cabinets, wardrobes, and furniture repair. Works in solid wood and MDF.',
@@ -114,6 +118,7 @@ const PROVIDER_FIXTURES: ProviderFixture[] = [
     city: 'Lahore',
     skills: ['Painter', 'Wallpaper Installer'],
     contactNo: '0321-1000006',
+    showContactNo: false,
     experience: '9 years',
     description:
       'Interior and exterior painting, texture work, and wallpaper installation. Neat finish, dust sheets included.',
@@ -657,6 +662,7 @@ async function seed(skillsets: Map<string, string>): Promise<void> {
         city: fixture.city,
         skillset,
         contactNo,
+        showContactNo: fixture.showContactNo ?? true,
         pin: hashedPin,
         description: fixture.description,
         experience: fixture.experience,
@@ -670,6 +676,7 @@ async function seed(skillsets: Map<string, string>): Promise<void> {
         skillset,
         email,
         contactNo,
+        showContactNo: fixture.showContactNo ?? true,
         pin: hashedPin,
         description: fixture.description,
         experience: fixture.experience,
@@ -734,8 +741,74 @@ async function seed(skillsets: Map<string, string>): Promise<void> {
   console.log(`Example provider sign-in: ${seedEmail(PROVIDER_FIXTURES[0]!.handle)}`);
 }
 
+/**
+ * Prints the fixtures as markdown, for pasting into docs. Generated from the
+ * fixtures themselves so documentation cannot drift from what is seeded.
+ */
+function printMarkdown(skillsets: Map<string, string>): void {
+  const ratings = new Map<string, number[]>();
+  for (const review of REVIEW_FIXTURES) {
+    const list = ratings.get(review.provider) ?? [];
+    list.push(review.rating);
+    ratings.set(review.provider, list);
+  }
+
+  const average = (values: number[]): string =>
+    (values.reduce((sum, value) => sum + value, 0) / values.length).toFixed(2);
+
+  console.log(`### Service providers (${PROVIDER_FIXTURES.length})\n`);
+  console.log('| Name | City | Skillset | Experience | Contact | Email | Reviews | Avg |');
+  console.log('| --- | --- | --- | --- | --- | --- | --- | --- |');
+  for (const fixture of PROVIDER_FIXTURES) {
+    const given = ratings.get(fixture.handle) ?? [];
+    console.log(
+      `| ${fixture.name} | ${fixture.city} | ${skillsets.get(fixture.handle)} ` +
+        `| ${fixture.experience} | ${toCanonicalContactNo(fixture.contactNo)} ` +
+        `| ${seedEmail(fixture.handle)} | ${given.length} ` +
+        `| ${given.length > 0 ? average(given) : '—'} |`,
+    );
+  }
+
+  console.log(`\n### Consumers (${CONSUMER_FIXTURES.length})\n`);
+  console.log('| Name | City | Contact | Email |');
+  console.log('| --- | --- | --- | --- |');
+  for (const fixture of CONSUMER_FIXTURES) {
+    console.log(
+      `| ${fixture.name} | ${fixture.city} | ${toCanonicalContactNo(fixture.contactNo)} ` +
+        `| ${seedEmail(fixture.handle)} |`,
+    );
+  }
+
+  console.log(`\n### Reviews (${REVIEW_FIXTURES.length})\n`);
+  console.log('| Provider | Reviewer | Rating | Comment |');
+  console.log('| --- | --- | --- | --- |');
+  const nameByHandle = new Map<string, string>([
+    ...PROVIDER_FIXTURES.map((f) => [f.handle, f.name] as [string, string]),
+    ...CONSUMER_FIXTURES.map((f) => [f.handle, f.name] as [string, string]),
+  ]);
+  for (const review of REVIEW_FIXTURES) {
+    console.log(
+      `| ${nameByHandle.get(review.provider)} | ${nameByHandle.get(review.consumer)} ` +
+        `| ${review.rating} | ${review.comment} |`,
+    );
+  }
+
+  const unreviewed = PROVIDER_FIXTURES.filter((f) => !ratings.has(f.handle));
+  console.log(
+    `\nProviders with no reviews (${unreviewed.length}): ` +
+      `${unreviewed.map((f) => f.name).join(', ') || 'none'}`,
+  );
+  console.log(`Sign-in PIN for every seeded account: ${SEED_PIN}`);
+  console.log(`Seed email domain: @${SEED_EMAIL_DOMAIN}`);
+}
+
 async function main(): Promise<void> {
   const skillsets = validateFixtures();
+
+  if (process.argv.includes('--list')) {
+    printMarkdown(skillsets);
+    return;
+  }
 
   if (process.argv.includes('--dry-run')) {
     console.log(

@@ -1222,6 +1222,7 @@
           "skillset": { "type": "string", "description": "Comma-separated skills, max 3" },
           "email": { "type": "string", "example": "user@gmail.com" },
           "contactNo": { "type": "string", "description": "Optional phone (E.164)" },
+          "showContactNo": { "type": "boolean", "description": "Whether the contact number is visible on the public profile. Omit to leave the current preference unchanged. Defaults to true." },
           "description": { "type": "string" },
           "experience": { "type": "string" },
           "pin": { 
@@ -1242,6 +1243,7 @@
           "city": { "type": "string", "example": "Karachi" },
           "skillset": { "type": "string", "example": "Plumbing", "description": "Comma-separated skills, max 3" },
           "email": { "type": "string", "example": "user@gmail.com" },
+          "showContactNo": { "type": "boolean", "description": "Whether to publish the contact number on the public profile. Defaults to true.", "example": true },
           "pin": {
             "type": "string",
             "description": "4-digit PIN code",
@@ -1364,12 +1366,17 @@
             "description": "Service provider's skills/expertise",
             "example": "Plumbing"
           },
-          "contactNo": { 
+          "contactNo": {
             "type": "string",
-            "description": "Service provider's contact number",
-            "example": "user@gmail.com"
+            "description": "Service provider's contact number. Omitted from public responses when showContactNo is false; always present for the provider's own profile and admin views.",
+            "example": "+923001234567"
           },
-          "description": { 
+          "showContactNo": {
+            "type": "boolean",
+            "description": "Whether the provider publishes their contact number. When false, public responses omit contactNo.",
+            "example": true
+          },
+          "description": {
             "type": "string",
             "description": "Service provider's description",
             "example": "Professional plumber with 5 years experience"

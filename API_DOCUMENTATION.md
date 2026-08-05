@@ -547,6 +547,7 @@ Form Fields:
 | `city` | string | Yes | City where provider operates |
 | `skillset` | string | Yes | Comma-separated skills (max 3) |
 | `contactNo` | string | Yes | Phone number (unique) |
+| `showContactNo` | boolean | No | Publish the number on the public profile (default `true`) |
 | `pin` | string | Yes | 4-digit PIN |
 | `description` | string | No | Detailed description |
 | `experience` | string | No | Years of experience |
@@ -732,7 +733,9 @@ Update an existing service provider.
 Path Parameters:
 - `id` - Service provider ID (number)
 
-Request Body: JSON with the same text fields as create (`name`, `city`, `skillset`, `contactNo`, `pin`, `description`, `experience`). File uploads (CNIC, profile picture) are **not** supported on update — use `POST /api/sp-create` for initial registration only.
+Request Body: JSON with the same text fields as create (`name`, `city`, `skillset`, `contactNo`, `showContactNo`, `pin`, `description`, `experience`). File uploads (CNIC, profile picture) are **not** supported on update — use `POST /api/sp-create` for initial registration only.
+
+`showContactNo` controls whether the provider's number is published. Omit it to leave the current preference unchanged; send `false` to withhold the number. Public endpoints (`/api/sp-list`, `/api/sp-get/{id}`, `/api/sp-filter`) then omit `contactNo` entirely and return `showContactNo: false`, so clients can hide the call action. The provider's own views (`/api/sp/{id}/my-profile`, sign-in, update responses) and admin endpoints always include the number.
 
 Example: `PUT /api/sp-update/1`
 
