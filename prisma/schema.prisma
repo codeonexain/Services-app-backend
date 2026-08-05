@@ -14,6 +14,9 @@ model ServiceProvider {
   skillset              String
   email                 String                   @unique
   contactNo             String?
+  /// When false the contact number is withheld from public responses; the
+  /// provider and admins still see it.
+  showContactNo         Boolean                  @default(true)
   pin                   String?
   description           String?
   experience            String?
