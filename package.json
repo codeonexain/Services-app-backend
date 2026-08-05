@@ -17,11 +17,12 @@
     "db:studio": "npx prisma studio",
     "db:deploy": "npx prisma migrate deploy",
     "render:build": "npm install && npm run build && npx prisma generate",
-    "db:seed": "ts-node-dev --transpile-only prisma/seed.ts",
+    "db:seed": "ts-node --transpile-only src/scripts/seedSampleData.ts",
+    "db:seed:clear": "ts-node --transpile-only src/scripts/seedSampleData.ts --clear",
     "db:normalize-skills": "ts-node --transpile-only src/scripts/normalizeSkillsets.ts"
   },
   "prisma": {
-    "seed": "ts-node-dev --transpile-only prisma/seed.ts"
+    "seed": "ts-node --transpile-only src/scripts/seedSampleData.ts"
   },
   "keywords": [
     "service-provider",
