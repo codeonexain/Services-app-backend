@@ -207,6 +207,21 @@ model LoginAttempt {
   @@map("login_attempts")
 }
 
+/// Searches that returned no results, so gaps in the skills catalogue surface
+/// as data instead of guesswork. Reviewed to decide which aliases to add and
+/// which trades to recruit in which city.
+model SearchMiss {
+  id        Int      @id @default(autoincrement())
+  query     String
+  city      String?
+  source    String?  // where the search ran: "explorer", "sp_picker"
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([query])
+  @@map("search_misses")
+}
+
 enum OtpPurpose {
   GENERIC
   SIGN_IN
