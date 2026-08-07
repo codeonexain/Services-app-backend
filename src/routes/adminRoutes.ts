@@ -310,7 +310,7 @@ router.get('/service-providers/:id', async (req: Request, res: Response) => {
       serviceProviderId: sp.id,
       hasCnic: Boolean(sp.cnicFrontPath || sp.cnicBackPath),
     });
-    res.json({ success: true, data: sanitizeServiceProvider(sp as Record<string, unknown>) });
+    res.json({ success: true, data: sanitizeServiceProvider(sp as Record<string, unknown>, 'private') });
   } catch (error) {
     res.status(500).json({ success: false, error: 'Internal server error' });
   }

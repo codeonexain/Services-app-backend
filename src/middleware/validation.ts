@@ -5,6 +5,7 @@ import {
 } from '../constants/serviceProviderSkills';
 import { cleanupUploadedFiles } from '../utils/imageUpload';
 import { validateEmail } from '../utils/email';
+import { parseBooleanFlag } from '../utils/booleanFlag';
 
 export interface ValidationError {
   field: string;
@@ -33,7 +34,7 @@ export const validateServiceProvider = (req: Request, res: Response, next: NextF
     return res.status(400).json({ errors: [{ field: 'body', message: 'Request body is missing or invalid. Ensure Content-Type is application/json.' }] });
   }
 
-  const { name, city, skillset, email, contactNo, pin } = req.body;
+  const { name, city, skillset, email, contactNo, pin, showContactNo } = req.body;
 
   if (!name || typeof name !== 'string') {
     errors.push({ field: 'name', message: 'Name is required and must be a string' });
@@ -103,6 +104,17 @@ export const validateServiceProvider = (req: Request, res: Response, next: NextF
           message: 'Please enter a valid contact number (6-15 digits with optional + prefix)',
         });
       }
+    }
+  }
+
+  // Optional visibility toggle. Multipart form data carries it as a string, so
+  // accept the usual boolean spellings alongside a real boolean.
+  if (showContactNo !== undefined && showContactNo !== null && String(showContactNo).trim() !== '') {
+    if (parseBooleanFlag(showContactNo) === null) {
+      errors.push({
+        field: 'showContactNo',
+        message: 'Show contact number must be true or false',
+      });
     }
   }
 

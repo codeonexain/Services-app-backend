@@ -17,7 +17,8 @@ import {
   SKILL_GROUPS,
   normalizeSkill,
 } from '../constants/serviceProviderSkills';
-import { sanitizeServiceProvider } from '../utils/sanitizeResponse';
+import { sanitizeServiceProvider, ProviderAudience } from '../utils/sanitizeResponse';
+import { parseBooleanFlag } from '../utils/booleanFlag';
 import { isProductionEnv } from '../utils/env';
 import { signAccessToken, signRefreshToken } from '../utils/jwt';
 import { requireAuth, requireSelfParam, requireUserType } from '../middleware/auth';
@@ -209,7 +210,8 @@ router.post('/debug/ocr', upload.single('image'), async (req: Request, res: Resp
 
 // Helper function to get service provider with conversation IDs
 async function getServiceProviderWithConversations(
-  serviceProvider: any
+  serviceProvider: any,
+  audience: ProviderAudience = 'public'
 ): Promise<Record<string, unknown>> {
   const conversations = await prismaService.getPrismaClient().conversation.findMany({
     where: { serviceProviderId: serviceProvider.id },
@@ -218,10 +220,13 @@ async function getServiceProviderWithConversations(
 
   const conversationIds = conversations.map(conv => conv.id);
 
-  return sanitizeServiceProvider({
-    ...serviceProvider,
-    conversationId: conversationIds,
-  });
+  return sanitizeServiceProvider(
+    {
+      ...serviceProvider,
+      conversationId: conversationIds,
+    },
+    audience
+  );
 }
 
 interface ServiceProviderRequestBody {
@@ -230,6 +235,7 @@ interface ServiceProviderRequestBody {
   skillset: string;
   email: string;
   contactNo?: string;
+  showContactNo?: boolean | string;
   pin?: string; // plain pin from frontend, will be hashed
   description?: string;
   experience?: string;
@@ -432,14 +438,17 @@ router.get(
           : null;
 
       const skillsetRaw = serviceProvider.skillset;
-      const payload = sanitizeServiceProvider({
-        ...serviceProvider,
-        reviewCount,
-        averageRating,
-        skillset: skillsetRaw
-          ? skillsetRaw.split(',').map((s: string) => s.trim()).filter((s: string) => s)
-          : [],
-      });
+      const payload = sanitizeServiceProvider(
+        {
+          ...serviceProvider,
+          reviewCount,
+          averageRating,
+          skillset: skillsetRaw
+            ? skillsetRaw.split(',').map((s: string) => s.trim()).filter((s: string) => s)
+            : [],
+        },
+        'private'
+      );
 
       return res.json({ success: true, data: payload });
     } catch (error) {
@@ -520,7 +529,9 @@ router.get('/sp-get/:id', async (req: Request, res: Response) => {
 // Accept multipart form data with required fields cnicFront, cnicBack, and profilePic
 router.post('/sp-create', handleRegistrationUpload, validateServiceProvider, async (req: TypedRequest, res: Response) => {
   try {
-  const { name, city, skillset, email: rawEmail, contactNo, pin, description, experience, fcmToken } = req.body;
+  const { name, city, skillset, email: rawEmail, contactNo, showContactNo, pin, description, experience, fcmToken } = req.body;
+  // Validated by validateServiceProvider; absent means "show it", the default.
+  const showContactNoFlag = parseBooleanFlag(showContactNo) ?? true;
   // Extract uploaded files if present
   const files: any = req.files || {};
   const cnicFrontFile = files['cnicFront'] && files['cnicFront'][0] ? files['cnicFront'][0] : null;
@@ -762,6 +773,7 @@ router.post('/sp-create', handleRegistrationUpload, validateServiceProvider, asy
             skillset,
             email,
             contactNo: canonicalContactNo,
+            showContactNo: showContactNoFlag,
             pin: hashedPin || '',
             description: description || null,
             experience: experience || null,
@@ -786,8 +798,12 @@ router.post('/sp-create', handleRegistrationUpload, validateServiceProvider, asy
       });
     }
 
-    // Get service provider with conversation IDs
-    const serviceProviderWithConversations = await getServiceProviderWithConversations(serviceProvider);
+    // Get service provider with conversation IDs. This response goes back to the
+    // provider who just registered, so it keeps their own number.
+    const serviceProviderWithConversations = await getServiceProviderWithConversations(
+      serviceProvider,
+      'private'
+    );
 
     res.status(201).json({
       success: true,
@@ -808,7 +824,9 @@ router.post('/sp-create', handleRegistrationUpload, validateServiceProvider, asy
 router.put('/sp-update/:id', requireAuth, requireUserType('service_provider'), requireSelfParam('id'), handleProfilePicUpdateUpload, validateServiceProvider, async (req: TypedRequest, res: Response) => {
   try {
     const { id } = req.params;
-    const { name, city, skillset, email: rawEmail, contactNo, pin, description, experience } = req.body;
+    const { name, city, skillset, email: rawEmail, contactNo, showContactNo, pin, description, experience } = req.body;
+    // Omitting the field leaves the existing preference untouched.
+    const showContactNoFlag = parseBooleanFlag(showContactNo);
     const files = req.files as { [fieldname: string]: Express.Multer.File[] } | undefined;
     const profilePicFile =
       files && files['profilePic'] && files['profilePic'][0] ? files['profilePic'][0] : null;
@@ -907,6 +925,7 @@ router.put('/sp-update/:id', requireAuth, requireUserType('service_provider'), r
         skillset,
         email,
         contactNo: canonicalContactNo,
+        ...(showContactNoFlag !== null ? { showContactNo: showContactNoFlag } : {}),
         ...(hashedPin !== null ? { pin: hashedPin } : {}),
         ...(profilePicFile
           ? { profilePicPath: `/uploads/cnic/${profilePicFile.filename}` }
@@ -918,7 +937,7 @@ router.put('/sp-update/:id', requireAuth, requireUserType('service_provider'), r
 
     res.json({
       success: true,
-      data: sanitizeServiceProvider(updatedProvider as Record<string, unknown>),
+      data: sanitizeServiceProvider(updatedProvider as Record<string, unknown>, 'private'),
       message: 'Service provider updated successfully'
     });
   } catch (error) {
@@ -1017,10 +1036,12 @@ router.post('/sp-filter', async (req: FilterRequest, res: Response) => {
     });
     
     // Convert skillset to array for each filtered provider
-    const filteredProvidersWithSkillsetArray = filteredProviders.map((provider: any) => ({
-      ...provider,
-      skillset: provider.skillset ? provider.skillset.split(',').map((s: string) => s.trim()).filter((s: string) => s) : []
-    }));
+    const filteredProvidersWithSkillsetArray = filteredProviders.map((provider: any) =>
+      sanitizeServiceProvider({
+        ...provider,
+        skillset: provider.skillset ? provider.skillset.split(',').map((s: string) => s.trim()).filter((s: string) => s) : []
+      })
+    );
     res.json({
       success: true,
       data: filteredProvidersWithSkillsetArray,
@@ -1266,10 +1287,13 @@ router.post('/sp-signin', signInLimiter, async (req: Request, res: Response) => 
       message: 'Service provider signed in successfully',
       token,
       refreshToken,
-      data: sanitizeServiceProvider({
-        ...serviceProvider,
-        fcmToken: fcmToken || serviceProvider.fcmToken,
-      } as Record<string, unknown>),
+      data: sanitizeServiceProvider(
+        {
+          ...serviceProvider,
+          fcmToken: fcmToken || serviceProvider.fcmToken,
+        } as Record<string, unknown>,
+        'private'
+      ),
     });
   } catch (error) {
     console.error('Error signing in service provider:', error);
