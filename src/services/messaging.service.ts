@@ -302,11 +302,35 @@ export class MessagingService {
         conversationId: conversation.id,
         unreadCount,
       });
-      // Note: FCM/DB push notifications for support replies are not wired up
-      // yet — createMessageNotification assumes a serviceProvider+consumer
-      // pair, which SUPPORT conversations don't have. Real-time socket
-      // delivery above covers users with the app open; a follow-up can add a
-      // support-specific push path for backgrounded apps.
+
+      // DB + FCM notification (skipped for SP<->consumer's createMessageNotification,
+      // which assumes a serviceProvider+consumer pair that SUPPORT conversations
+      // don't have — this is the support-specific equivalent).
+      const recipientInChat = this.socketService.isUserInConversationRoom(
+        requesterId,
+        requesterType,
+        conversation.id
+      );
+      if (this.notificationService && !recipientInChat) {
+        const content = String(lastMessage.content ?? '');
+        try {
+          await this.notificationService.createNotification({
+            recipientId: requesterId,
+            recipientType: requesterType,
+            type: 'NEW_MESSAGE',
+            title: 'New message from Hojaega Support',
+            message: content.length > 100 ? `${content.substring(0, 100)}...` : content,
+            data: {
+              conversationId: conversation.id,
+              senderId,
+              senderType,
+              isSupportConversation: true,
+            },
+          });
+        } catch (error) {
+          logError('messaging.supportMessageNotification', error, { conversationId: conversation.id });
+        }
+      }
     } else {
       const requesterName = await this.getRequesterName(requesterId, requesterType);
       this.socketService.sendToSupportAgents('conversation_updated', {
