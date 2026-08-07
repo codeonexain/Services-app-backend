@@ -8,19 +8,6 @@ datasource db {
 }
 
 model ServiceProvider {
-<<<<<<< Updated upstream
-  id                    Int                      @id @default(autoincrement())
-  name                  String
-  city                  String
-  skillset              String
-  email                 String                   @unique
-  contactNo             String?
-  pin                   String?
-  description           String?
-  experience            String?
-  isActive              Boolean                  @default(true)
-  status                Int                      @default(1)
-=======
   id                  Int            @id @default(autoincrement())
   name                String
   city                String
@@ -35,7 +22,6 @@ model ServiceProvider {
   experience          String?
   isActive            Boolean        @default(true)
   status              Int            @default(1)
->>>>>>> Stashed changes
   // subscription fields removed (no longer using subscription model)
   createdAt           DateTime       @default(now())
   updatedAt           DateTime       @updatedAt
