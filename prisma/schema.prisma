@@ -8,60 +8,61 @@ datasource db {
 }
 
 model ServiceProvider {
-  id                    Int                      @id @default(autoincrement())
-  name                  String
-  city                  String
-  skillset              String
-  email                 String                   @unique
-  contactNo             String?
+  id                  Int            @id @default(autoincrement())
+  name                String
+  city                String
+  skillset            String
+  email               String         @unique
+  contactNo           String?
   /// When false the contact number is withheld from public responses; the
   /// provider and admins still see it.
-  showContactNo         Boolean                  @default(true)
-  pin                   String?
-  description           String?
-  experience            String?
-  isActive              Boolean                  @default(true)
-  status                Int                      @default(1)
+  showContactNo       Boolean        @default(true)
+  pin                 String?
+  description         String?
+  experience          String?
+  isActive            Boolean        @default(true)
+  status              Int            @default(1)
   // subscription fields removed (no longer using subscription model)
-  createdAt             DateTime                 @default(now())
-  updatedAt             DateTime                 @updatedAt
-  fcmToken              String?
-  lastLoginAt           DateTime?
-  lastSeenAt            DateTime?
-  failedLoginAttempts   Int                      @default(0)
-  lockedUntil           DateTime?
-  cnicFrontPath         String?
-  cnicBackPath          String?
-  profilePicPath        String?
-  consumerId            Int?                     @unique          // Link to Consumer if user has both accounts
-  consumer              Consumer?                @relation(fields: [consumerId], references: [id])
-  conversations         Conversation[]
-  reviews               Review[]
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
+  fcmToken            String?
+  lastLoginAt         DateTime?
+  lastSeenAt          DateTime?
+  failedLoginAttempts Int            @default(0)
+  lockedUntil         DateTime?
+  cnicFrontPath       String?
+  cnicBackPath        String?
+  profilePicPath      String?
+  consumerId          Int?           @unique // Link to Consumer if user has both accounts
+  consumer            Consumer?      @relation(fields: [consumerId], references: [id])
+  conversations       Conversation[]
+  reviews             Review[]
   // payments removed — no subscription/payment model used anymore
 
   @@map("service_providers")
 }
 
 model Consumer {
-  id            Int            @id @default(autoincrement())
-  name          String
-  city          String
-  pin           String
-  createdAt     DateTime       @default(now())
-  updatedAt     DateTime       @updatedAt
-  email         String         @unique
-  contactNo     String?
-  fcmToken      String?
-  lastLoginAt   DateTime?
-  lastSeenAt    DateTime?
-  failedLoginAttempts Int            @default(0)
-  lockedUntil   DateTime?
-  conversations Conversation[]
-  reviews       Review[]
-  serviceProvider ServiceProvider?
+  id                  Int              @id @default(autoincrement())
+  name                String
+  city                String
+  pin                 String
+  createdAt           DateTime         @default(now())
+  updatedAt           DateTime         @updatedAt
+  email               String           @unique
+  contactNo           String?
+  fcmToken            String?
+  lastLoginAt         DateTime?
+  lastSeenAt          DateTime?
+  failedLoginAttempts Int              @default(0)
+  lockedUntil         DateTime?
+  conversations       Conversation[]
+  reviews             Review[]
+  serviceProvider     ServiceProvider?
 
   @@map("consumers")
 }
+
 model Review {
   id                Int             @id @default(autoincrement())
   serviceProviderId Int
@@ -69,7 +70,7 @@ model Review {
   rating            Int
   comment           String?
   createdAt         DateTime        @default(now())
-  consumer          Consumer?        @relation(fields: [consumerId], references: [id], onDelete: SetNull)
+  consumer          Consumer?       @relation(fields: [consumerId], references: [id], onDelete: SetNull)
   serviceProvider   ServiceProvider @relation(fields: [serviceProviderId], references: [id], onDelete: Cascade)
 
   @@unique([serviceProviderId, consumerId])
@@ -92,18 +93,40 @@ model OtpCode {
 
 model Conversation {
   id                Int                @id @default(autoincrement())
-  serviceProviderId Int
-  consumerId        Int
+  type              ConversationType   @default(SP_CONSUMER)
+  serviceProviderId Int?
+  consumerId        Int?
+  /// For SUPPORT conversations: the user who opened it (a Consumer or
+  /// ServiceProvider id — Consumer and ServiceProvider ids are independent
+  /// sequences, so both id and type are needed, same pattern as Report).
+  requesterId       Int?
+  requesterType     String?
+  supportAgentId    Int?
   status            ConversationStatus @default(ACTIVE)
   lastMessageAt     DateTime           @default(now())
   createdAt         DateTime           @default(now())
   updatedAt         DateTime           @updatedAt
-  consumer          Consumer           @relation(fields: [consumerId], references: [id], onDelete: Cascade)
-  serviceProvider   ServiceProvider    @relation(fields: [serviceProviderId], references: [id], onDelete: Cascade)
+  consumer          Consumer?          @relation(fields: [consumerId], references: [id], onDelete: Cascade)
+  serviceProvider   ServiceProvider?   @relation(fields: [serviceProviderId], references: [id], onDelete: Cascade)
+  supportAgent      SupportAgent?      @relation(fields: [supportAgentId], references: [id], onDelete: SetNull)
   messages          Message[]
 
   @@unique([serviceProviderId, consumerId])
+  @@index([type, requesterId, requesterType])
   @@map("conversations")
+}
+
+/// Support staff identity for in-app "Contact Us" chat. Separate from the
+/// static x-admin-key used by the read-only moderation panel.
+model SupportAgent {
+  id            Int            @id @default(autoincrement())
+  name          String
+  email         String         @unique
+  passwordHash  String
+  createdAt     DateTime       @default(now())
+  conversations Conversation[]
+
+  @@map("support_agents")
 }
 
 model Message {
@@ -198,7 +221,7 @@ model Notification {
 model LoginAttempt {
   id        Int      @id @default(autoincrement())
   userId    Int?
-  userType  String   // consumer | service_provider
+  userType  String // consumer | service_provider
   email     String?
   contactNo String?
   success   Boolean
@@ -217,7 +240,7 @@ model SearchMiss {
   id        Int      @id @default(autoincrement())
   query     String
   city      String?
-  source    String?  // where the search ran: "explorer", "sp_picker"
+  source    String? // where the search ran: "explorer", "sp_picker"
   createdAt DateTime @default(now())
 
   @@index([createdAt])
@@ -247,6 +270,11 @@ enum ConversationStatus {
   ACTIVE
   COMPLETED
   CANCELLED
+}
+
+enum ConversationType {
+  SP_CONSUMER
+  SUPPORT
 }
 
 enum NotificationType {

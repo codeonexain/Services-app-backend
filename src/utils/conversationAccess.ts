@@ -15,7 +15,11 @@ export async function getConversationIfParticipant(
 
   const isParticipant =
     (auth.type === 'consumer' && conversation.consumerId === auth.sub) ||
-    (auth.type === 'service_provider' && conversation.serviceProviderId === auth.sub);
+    (auth.type === 'service_provider' && conversation.serviceProviderId === auth.sub) ||
+    (auth.type === 'support_agent' && conversation.type === 'SUPPORT') ||
+    (conversation.type === 'SUPPORT' &&
+      conversation.requesterId === auth.sub &&
+      conversation.requesterType === auth.type);
 
   if (!isParticipant) {
     return { ok: false as const, status: 403, message: 'You are not a participant in this conversation' };

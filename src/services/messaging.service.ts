@@ -2,16 +2,22 @@ import { prismaService } from './prisma.service';
 import { SocketService } from './socket.service';
 import { NotificationService } from './notification.service';
 import { logError } from '../utils/logger';
+import { UserType } from '../utils/jwt';
 
 export interface CreateMessageData {
   conversationId: number;
   senderId: number;
-  senderType: 'service_provider' | 'consumer';
+  senderType: UserType;
   messageType: 'OFFER' | 'ACCEPT' | 'DECLINE' | 'CHARGE' | 'PAYMENT' | 'GENERAL' | 'SYSTEM';
   content: string;
   metadata?: any;
   replyToMessageId?: number;
 }
+
+/// The user who opened a SUPPORT conversation is either a consumer or a
+/// service provider — never a support_agent (a requester can't request
+/// support from itself).
+type RequesterType = 'consumer' | 'service_provider';
 
 const messageSelect = {
   id: true,
@@ -112,6 +118,43 @@ export class MessagingService {
     }
   }
 
+  // Get the requester's single open SUPPORT conversation, creating one if needed.
+  async getOrCreateSupportConversation(requesterId: number, requesterType: RequesterType) {
+    const prisma = prismaService.getPrismaClient();
+
+    const existing = await prisma.conversation.findFirst({
+      where: { type: 'SUPPORT', requesterId, requesterType, status: 'ACTIVE' },
+      orderBy: { createdAt: 'desc' },
+    });
+    if (existing) return existing;
+
+    return prisma.conversation.create({
+      data: { type: 'SUPPORT', requesterId, requesterType },
+    });
+  }
+
+  private async getRequesterName(requesterId: number, requesterType: RequesterType): Promise<string> {
+    const prisma = prismaService.getPrismaClient();
+    if (requesterType === 'consumer') {
+      const consumer = await prisma.consumer.findUnique({
+        where: { id: requesterId },
+        select: { name: true },
+      });
+      return consumer?.name ?? 'Unknown user';
+    }
+    const sp = await prisma.serviceProvider.findUnique({
+      where: { id: requesterId },
+      select: { name: true },
+    });
+    return sp?.name ?? 'Unknown user';
+  }
+
+  private async getSupportUnreadCount(conversationId: number, unreadFrom: UserType): Promise<number> {
+    return prismaService.getPrismaClient().message.count({
+      where: { conversationId, isRead: false, senderType: unreadFrom },
+    });
+  }
+
   // Send a message
   async sendMessage(data: CreateMessageData) {
     try {
@@ -166,52 +209,63 @@ export class MessagingService {
         message: lastMessage,
       });
 
-      const otherUserId = data.senderType === 'service_provider'
-        ? conversation.consumerId
-        : conversation.serviceProviderId;
-      const otherUserType = data.senderType === 'service_provider' ? 'consumer' : 'service_provider';
-
-      const conversationDetails = await prismaService.getPrismaClient().conversation.findUnique({
-        where: { id: data.conversationId },
-        include: {
-          serviceProvider: { select: { id: true, name: true } },
-          consumer: { select: { id: true, name: true } },
-        },
-      });
-
-      if (conversationDetails) {
-        await this.emitConversationListUpdates(
-          data.conversationId,
-          conversationDetails,
+      if (conversation.type === 'SUPPORT') {
+        await this.emitSupportConversationUpdate(
+          conversation,
           lastMessage,
           lastMessageAt,
           data.senderId,
-          data.senderType,
-          otherUserId,
-          otherUserType
+          data.senderType
         );
-      }
+      } else {
+        const otherUserId = data.senderType === 'service_provider'
+          ? conversation.consumerId!
+          : conversation.serviceProviderId!;
+        const otherUserType: RequesterType =
+          data.senderType === 'service_provider' ? 'consumer' : 'service_provider';
 
-      const recipientInChat = this.socketService.isUserInConversationRoom(
-        otherUserId,
-        otherUserType,
-        data.conversationId
-      );
+        const conversationDetails = await prismaService.getPrismaClient().conversation.findUnique({
+          where: { id: data.conversationId },
+          include: {
+            serviceProvider: { select: { id: true, name: true } },
+            consumer: { select: { id: true, name: true } },
+          },
+        });
 
-      // FCM + DB only when recipient is not in the active chat (no duplicate socket notification)
-      if (this.notificationService && !recipientInChat) {
-        try {
-          await this.notificationService.createMessageNotification(
+        if (conversationDetails?.serviceProvider && conversationDetails?.consumer) {
+          await this.emitConversationListUpdates(
             data.conversationId,
+            { serviceProvider: conversationDetails.serviceProvider, consumer: conversationDetails.consumer },
+            lastMessage,
+            lastMessageAt,
             data.senderId,
-            data.senderType,
-            data.content
+            data.senderType as RequesterType,
+            otherUserId,
+            otherUserType
           );
-        } catch (error) {
-          logError('messaging.messageNotification', error, {
-            conversationId: data.conversationId,
-            senderId: data.senderId,
-          });
+        }
+
+        const recipientInChat = this.socketService.isUserInConversationRoom(
+          otherUserId,
+          otherUserType,
+          data.conversationId
+        );
+
+        // FCM + DB only when recipient is not in the active chat (no duplicate socket notification)
+        if (this.notificationService && !recipientInChat) {
+          try {
+            await this.notificationService.createMessageNotification(
+              data.conversationId,
+              data.senderId,
+              data.senderType as RequesterType,
+              data.content
+            );
+          } catch (error) {
+            logError('messaging.messageNotification', error, {
+              conversationId: data.conversationId,
+              senderId: data.senderId,
+            });
+          }
         }
       }
 
@@ -219,6 +273,74 @@ export class MessagingService {
     } catch (error) {
       console.error('Error sending message:', error);
       throw new Error('Failed to send message');
+    }
+  }
+
+  private async emitSupportConversationUpdate(
+    conversation: { id: number; requesterId: number | null; requesterType: string | null },
+    lastMessage: Record<string, unknown>,
+    lastMessageAt: string,
+    senderId: number,
+    senderType: UserType
+  ) {
+    const requesterId = conversation.requesterId;
+    const requesterType = conversation.requesterType as RequesterType | null;
+    if (requesterId === null || !requesterType) return;
+
+    if (senderType === 'support_agent') {
+      const unreadCount = await this.getSupportUnreadCount(conversation.id, 'support_agent');
+      this.socketService.sendConversationUpdated(requesterId, requesterType, {
+        conversationId: conversation.id,
+        lastMessageAt,
+        lastMessage,
+        title: 'Hojaega Support',
+        unreadCount,
+        totalUnreadCount: unreadCount,
+      });
+      this.socketService.sendUnreadCountUpdated(requesterId, requesterType, {
+        totalUnreadCount: unreadCount,
+        conversationId: conversation.id,
+        unreadCount,
+      });
+
+      // DB + FCM notification (skipped for SP<->consumer's createMessageNotification,
+      // which assumes a serviceProvider+consumer pair that SUPPORT conversations
+      // don't have — this is the support-specific equivalent).
+      const recipientInChat = this.socketService.isUserInConversationRoom(
+        requesterId,
+        requesterType,
+        conversation.id
+      );
+      if (this.notificationService && !recipientInChat) {
+        const content = String(lastMessage.content ?? '');
+        try {
+          await this.notificationService.createNotification({
+            recipientId: requesterId,
+            recipientType: requesterType,
+            type: 'NEW_MESSAGE',
+            title: 'New message from Hojaega Support',
+            message: content.length > 100 ? `${content.substring(0, 100)}...` : content,
+            data: {
+              conversationId: conversation.id,
+              senderId,
+              senderType,
+              isSupportConversation: true,
+            },
+          });
+        } catch (error) {
+          logError('messaging.supportMessageNotification', error, { conversationId: conversation.id });
+        }
+      }
+    } else {
+      const requesterName = await this.getRequesterName(requesterId, requesterType);
+      this.socketService.sendToSupportAgents('conversation_updated', {
+        conversationId: conversation.id,
+        lastMessageAt,
+        lastMessage,
+        title: requesterName,
+        requesterId,
+        requesterType,
+      });
     }
   }
 
@@ -335,7 +457,7 @@ export class MessagingService {
   async getConversationMessages(
     conversationId: number,
     viewerId: number,
-    viewerType: 'service_provider' | 'consumer',
+    viewerType: UserType,
     limit: number = 50,
     beforeId?: number
   ) {
@@ -374,7 +496,7 @@ export class MessagingService {
   async editMessage(
     messageId: number,
     userId: number,
-    userType: 'service_provider' | 'consumer',
+    userType: UserType,
     content: string
   ) {
     const trimmed = content.trim();
@@ -410,7 +532,7 @@ export class MessagingService {
   async deleteMessage(
     messageId: number,
     userId: number,
-    userType: 'service_provider' | 'consumer',
+    userType: UserType,
     scope: 'for_me' | 'for_all'
   ) {
     const existing = await prismaService.getPrismaClient().message.findUnique({
@@ -495,10 +617,14 @@ export class MessagingService {
   }
 
   // Get user conversations
-  async getUserConversations(userId: number, userType: 'service_provider' | 'consumer') {
+  async getUserConversations(userId: number, userType: UserType) {
     try {
+      if (userType === 'support_agent') {
+        return this.getSupportConversationsForAgent();
+      }
+
       const conversations = await prismaService.getPrismaClient().conversation.findMany({
-        where: userType === 'service_provider' 
+        where: userType === 'service_provider'
           ? { serviceProviderId: userId }
           : { consumerId: userId },
         include: {
@@ -528,8 +654,40 @@ export class MessagingService {
     }
   }
 
+  // Shared inbox: every open SUPPORT conversation, for any signed-in agent.
+  private async getSupportConversationsForAgent() {
+    const conversations = await prismaService.getPrismaClient().conversation.findMany({
+      where: { type: 'SUPPORT' },
+      include: {
+        messages: {
+          orderBy: { createdAt: 'desc' },
+          take: 1,
+          select: {
+            id: true,
+            conversationId: true,
+            senderId: true,
+            senderType: true,
+            content: true,
+            isRead: true,
+            createdAt: true,
+          },
+        },
+      },
+      orderBy: { lastMessageAt: 'desc' },
+    });
+
+    return Promise.all(
+      conversations.map(async (conversation) => ({
+        ...conversation,
+        requesterName: conversation.requesterId && conversation.requesterType
+          ? await this.getRequesterName(conversation.requesterId, conversation.requesterType as RequesterType)
+          : 'Unknown user',
+      }))
+    );
+  }
+
   // Mark messages as read
-  async markMessagesAsRead(conversationId: number, userId: number, userType: 'service_provider' | 'consumer') {
+  async markMessagesAsRead(conversationId: number, userId: number, userType: UserType) {
     try {
       const result = await prismaService.getPrismaClient().message.updateMany({
         where: {
@@ -547,10 +705,13 @@ export class MessagingService {
           userType,
           result.count
         );
-        await this.emitUnreadCountUpdate(userId, userType, conversationId);
-        await this.emitConversationReadUpdate(conversationId, userId, userType);
 
-        if (this.notificationService) {
+        if (userType !== 'support_agent') {
+          await this.emitUnreadCountUpdate(userId, userType, conversationId);
+          await this.emitConversationReadUpdate(conversationId, userId, userType);
+        }
+
+        if (this.notificationService && userType !== 'support_agent') {
           try {
             await this.notificationService.dismissMessageNotificationsForConversation(
               conversationId,
@@ -639,7 +800,8 @@ export class MessagingService {
       },
     });
 
-    if (!conversation) {
+    if (!conversation || !conversation.serviceProvider || !conversation.consumer) {
+      // Not a SP<->consumer conversation (e.g. SUPPORT) — no chat-list row to refresh here.
       return;
     }
 

@@ -27,6 +27,9 @@ export const initializeNotificationServices = (notifService: NotificationService
 router.get('/notifications', requireAuth, initializeServices, async (req: Request, res: Response) => {
   try {
     const auth = req.auth!;
+    if (auth.type === 'support_agent') {
+      return res.status(400).json({ success: false, message: 'Not applicable to support agents' });
+    }
     const notifications = await notificationService.getUserNotifications(
       auth.sub,
       auth.type,
@@ -69,6 +72,9 @@ router.delete('/notifications/:id', requireAuth, initializeServices, async (req:
     const notificationId = parseInt(id);
     if (isNaN(notificationId)) {
       return res.status(400).json({ success: false, message: 'id must be a valid number' });
+    }
+    if (auth.type === 'support_agent') {
+      return res.status(400).json({ success: false, message: 'Not applicable to support agents' });
     }
 
     const success = await notificationService.deleteNotification(

@@ -186,20 +186,20 @@ export class NotificationService {
         }
       });
 
-      if (!conversation) {
-        console.error('Conversation not found for ID:', conversationId);
+      if (!conversation || !conversation.serviceProvider || !conversation.consumer) {
+        console.error('Conversation (or its SP/consumer) not found for ID:', conversationId);
         throw new Error('Conversation not found');
       }
 
-      console.log('Conversation found:', { 
-        serviceProviderId: conversation.serviceProviderId, 
+      console.log('Conversation found:', {
+        serviceProviderId: conversation.serviceProviderId,
         consumerId: conversation.consumerId,
         serviceProviderName: conversation.serviceProvider.name,
         consumerName: conversation.consumer.name
       });
 
       // Determine recipient (never notify the sender)
-      const recipientId = senderType === 'service_provider' ? conversation.consumerId : conversation.serviceProviderId;
+      const recipientId = senderType === 'service_provider' ? conversation.consumerId! : conversation.serviceProviderId!;
       const recipientType = senderType === 'service_provider' ? 'consumer' : 'service_provider';
       const senderName = senderType === 'service_provider' ? conversation.serviceProvider.name : conversation.consumer.name;
 
@@ -326,7 +326,7 @@ export class NotificationService {
         }
       });
 
-      if (!conversation) {
+      if (!conversation || !conversation.serviceProvider || !conversation.consumer) {
         throw new Error('Conversation not found');
       }
 
