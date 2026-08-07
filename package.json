@@ -19,7 +19,8 @@
     "render:build": "npm install && npm run build && npx prisma generate",
     "db:seed": "ts-node --transpile-only src/scripts/seedSampleData.ts",
     "db:seed:clear": "ts-node --transpile-only src/scripts/seedSampleData.ts --clear",
-    "db:normalize-skills": "ts-node --transpile-only src/scripts/normalizeSkillsets.ts"
+    "db:normalize-skills": "ts-node --transpile-only src/scripts/normalizeSkillsets.ts",
+    "support:create-agent": "ts-node --transpile-only src/scripts/createSupportAgent.ts"
   },
   "prisma": {
     "seed": "ts-node --transpile-only src/scripts/seedSampleData.ts"

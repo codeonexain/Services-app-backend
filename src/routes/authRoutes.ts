@@ -1,12 +1,61 @@
 import express from 'express';
+import bcrypt from 'bcrypt';
 import { prismaService } from '../services/prisma.service';
 import { signAccessToken, signRefreshToken, verifyRefreshToken } from '../utils/jwt';
-import { refreshLimiter } from '../middleware/rateLimiters';
+import { refreshLimiter, signInLimiter } from '../middleware/rateLimiters';
 import { requireAuth } from '../middleware/auth';
 import { isAccountLocked } from '../utils/accountLockout';
 import { logError } from '../utils/logger';
 
 const router = express.Router();
+
+/**
+ * Support staff sign-in for the in-app "Contact Us" chat inbox. Separate from
+ * the static x-admin-key used by the read-only moderation panel — this gives
+ * each agent a real, attributable identity (JWT sub) to reply as.
+ */
+router.post('/support/login', signInLimiter, async (req, res) => {
+  const { email, password } = req.body as { email?: unknown; password?: unknown };
+
+  if (!email || typeof email !== 'string' || !password || typeof password !== 'string') {
+    return res.status(400).json({
+      success: false,
+      error: 'Bad Request',
+      message: 'email and password are required',
+    });
+  }
+
+  try {
+    const prisma = prismaService.getPrismaClient();
+    const agent = await prisma.supportAgent.findUnique({
+      where: { email: email.trim().toLowerCase() },
+    });
+
+    if (!agent || !(await bcrypt.compare(password, agent.passwordHash))) {
+      return res.status(401).json({
+        success: false,
+        error: 'Unauthorized',
+        message: 'Invalid email or password',
+      });
+    }
+
+    const claims = { sub: agent.id, type: 'support_agent' as const, email: agent.email };
+
+    return res.json({
+      success: true,
+      token: signAccessToken(claims),
+      refreshToken: signRefreshToken(claims),
+      agent: { id: agent.id, name: agent.name, email: agent.email },
+    });
+  } catch (error) {
+    logError('support-login', error, {});
+    return res.status(500).json({
+      success: false,
+      error: 'Internal server error',
+      message: 'Failed to sign in. Please try again later.',
+    });
+  }
+});
 
 /**
  * Exchange a valid refresh token for a new access token (and a rotated refresh
@@ -42,7 +91,9 @@ router.post('/auth/refresh', refreshLimiter, async (req, res) => {
     const account =
       payload.type === 'consumer'
         ? await prisma.consumer.findUnique({ where: { id: payload.sub } })
-        : await prisma.serviceProvider.findUnique({ where: { id: payload.sub } });
+        : payload.type === 'service_provider'
+          ? await prisma.serviceProvider.findUnique({ where: { id: payload.sub } })
+          : await prisma.supportAgent.findUnique({ where: { id: payload.sub } });
 
     if (!account) {
       return res.status(401).json({
@@ -52,7 +103,7 @@ router.post('/auth/refresh', refreshLimiter, async (req, res) => {
       });
     }
 
-    if (isAccountLocked(account.lockedUntil)) {
+    if ('lockedUntil' in account && isAccountLocked(account.lockedUntil)) {
       return res.status(403).json({
         success: false,
         error: 'Forbidden',
@@ -64,7 +115,7 @@ router.post('/auth/refresh', refreshLimiter, async (req, res) => {
       sub: account.id,
       type: payload.type,
       email: account.email,
-      ...(account.contactNo ? { contactNo: account.contactNo } : {}),
+      ...('contactNo' in account && account.contactNo ? { contactNo: account.contactNo } : {}),
     };
 
     return res.json({
@@ -105,6 +156,14 @@ router.put('/auth/fcm-token', requireAuth, async (req, res) => {
   }
 
   const auth = req.auth!;
+
+  if (auth.type === 'support_agent') {
+    return res.status(400).json({
+      success: false,
+      error: 'Bad Request',
+      message: 'FCM tokens are not applicable to support agents',
+    });
+  }
 
   try {
     const prisma = prismaService.getPrismaClient();

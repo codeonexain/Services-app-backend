@@ -1,12 +1,14 @@
 import { Server as SocketIOServer } from 'socket.io';
 import { Server as HTTPServer } from 'http';
 import { prismaService } from './prisma.service';
-import { verifyAccessToken } from '../utils/jwt';
+import { verifyAccessToken, UserType } from '../utils/jwt';
 import { getConversationIfParticipant } from '../utils/conversationAccess';
+
+export const SUPPORT_AGENTS_ROOM = 'support_agents';
 
 export interface SocketUser {
   userId: number;
-  userType: 'service_provider' | 'consumer';
+  userType: UserType;
   socketId: string;
 }
 
@@ -48,12 +50,20 @@ export class SocketService {
               socket.emit('auth_error', { message: 'Service provider not found' });
               return;
             }
-          } else {
+          } else if (payload.type === 'consumer') {
             const user = await prismaService.getPrismaClient().consumer.findUnique({
               where: { id: payload.sub },
             });
             if (!user) {
               socket.emit('auth_error', { message: 'Consumer not found' });
+              return;
+            }
+          } else {
+            const agent = await prismaService.getPrismaClient().supportAgent.findUnique({
+              where: { id: payload.sub },
+            });
+            if (!agent) {
+              socket.emit('auth_error', { message: 'Support agent not found' });
               return;
             }
           }
@@ -65,6 +75,9 @@ export class SocketService {
           });
 
           socket.join(`${payload.type}_${payload.sub}`);
+          if (payload.type === 'support_agent') {
+            socket.join(SUPPORT_AGENTS_ROOM);
+          }
 
           socket.emit('authenticated', {
             success: true,
@@ -74,12 +87,14 @@ export class SocketService {
           });
           console.log(`User authenticated: ${payload.type} ${payload.sub}`);
 
-          void this.broadcastPresenceToPartners(
-            payload.sub,
-            payload.type,
-            'online',
-            null
-          );
+          if (payload.type !== 'support_agent') {
+            void this.broadcastPresenceToPartners(
+              payload.sub,
+              payload.type,
+              'online',
+              null
+            );
+          }
         } catch (error) {
           console.error('Authentication error:', error);
           socket.emit('auth_error', { message: 'Authentication failed' });
@@ -179,7 +194,11 @@ export class SocketService {
         this.connectedUsers.delete(socket.id);
         console.log(`User disconnected: ${socket.id}`);
 
-        if (user && !this.isUserOnline(user.userId, user.userType)) {
+        if (
+          user &&
+          user.userType !== 'support_agent' &&
+          !this.isUserOnline(user.userId, user.userType)
+        ) {
           const lastSeenAt = new Date();
           void this.persistLastSeenAt(user.userId, user.userType, lastSeenAt);
           void this.broadcastPresenceToPartners(
@@ -199,19 +218,25 @@ export class SocketService {
   }
 
   // Send message to specific user
-  public sendMessageToUser(userId: number, userType: 'service_provider' | 'consumer', message: any) {
+  public sendMessageToUser(userId: number, userType: UserType, message: any) {
     this.io.to(`${userType}_${userId}`).emit('new_message', message);
   }
 
   // Send notification to user
-  public sendNotification(userId: number, userType: 'service_provider' | 'consumer', notification: any) {
+  public sendNotification(userId: number, userType: UserType, notification: any) {
     this.io.to(`${userType}_${userId}`).emit('notification', notification);
+  }
+
+  // Broadcast a support-conversation update to every connected support agent
+  // (shared inbox — no single owning agent until one replies).
+  public sendToSupportAgents(event: string, payload: Record<string, unknown>) {
+    this.io.to(SUPPORT_AGENTS_ROOM).emit(event, { type: event, ...payload });
   }
 
   // Update chat list row (latest message preview, title, per-conversation unread)
   public sendConversationUpdated(
     userId: number,
-    userType: 'service_provider' | 'consumer',
+    userType: UserType,
     payload: {
       conversationId: number;
       lastMessageAt: string;
@@ -230,7 +255,7 @@ export class SocketService {
   // Update dashboard badge total unread count
   public sendUnreadCountUpdated(
     userId: number,
-    userType: 'service_provider' | 'consumer',
+    userType: UserType,
     payload: {
       totalUnreadCount: number;
       conversationId?: number;
@@ -270,7 +295,7 @@ export class SocketService {
   public sendMessagesReadToConversation(
     conversationId: number,
     readByUserId: number,
-    readByUserType: 'service_provider' | 'consumer',
+    readByUserType: UserType,
     count: number
   ) {
     this.io.to(`conversation_${conversationId}`).emit('messages_read', {
@@ -285,7 +310,7 @@ export class SocketService {
   // True when the user has joined the conversation socket room (actively viewing chat)
   public isUserInConversationRoom(
     userId: number,
-    userType: 'service_provider' | 'consumer',
+    userType: UserType,
     conversationId: number
   ): boolean {
     const room = this.io.sockets.adapter.rooms.get(`conversation_${conversationId}`);
@@ -347,25 +372,27 @@ export class SocketService {
 
     if (userType === 'consumer') {
       const conversations = await prisma.conversation.findMany({
-        where: { consumerId: userId },
+        // SP_CONSUMER conversations always have a serviceProviderId; SUPPORT
+        // conversations never set consumerId, so this filter excludes them.
+        where: { consumerId: userId, serviceProviderId: { not: null } },
         select: { serviceProviderId: true },
       });
       for (const conversation of conversations) {
         const key = `service_provider:${conversation.serviceProviderId}`;
         partnerMap.set(key, {
-          userId: conversation.serviceProviderId,
+          userId: conversation.serviceProviderId!,
           userType: 'service_provider',
         });
       }
     } else {
       const conversations = await prisma.conversation.findMany({
-        where: { serviceProviderId: userId },
+        where: { serviceProviderId: userId, consumerId: { not: null } },
         select: { consumerId: true },
       });
       for (const conversation of conversations) {
         const key = `consumer:${conversation.consumerId}`;
         partnerMap.set(key, {
-          userId: conversation.consumerId,
+          userId: conversation.consumerId!,
           userType: 'consumer',
         });
       }

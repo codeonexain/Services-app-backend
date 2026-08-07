@@ -45,8 +45,19 @@ router.use((req, res, next) => {
 
 router.post('/conversation', initializeServices, async (req: Request, res: Response) => {
   try {
-    const { serviceProviderId, consumerId } = req.body;
     const auth = req.auth!;
+
+    // Support conversations: any consumer or service provider can open one
+    // with staff; there's no serviceProviderId to supply.
+    if (req.body?.type === 'support') {
+      if (auth.type !== 'consumer' && auth.type !== 'service_provider') {
+        return res.status(403).json({ error: 'Only consumers and service providers can contact support' });
+      }
+      const conversation = await messagingService.getOrCreateSupportConversation(auth.sub, auth.type);
+      return res.status(201).json({ success: true, conversation });
+    }
+
+    const { serviceProviderId, consumerId } = req.body;
 
     if (!serviceProviderId || !consumerId) {
       return res.status(400).json({ error: 'serviceProviderId and consumerId are required' });
@@ -63,6 +74,8 @@ router.post('/conversation', initializeServices, async (req: Request, res: Respo
     if (!isConsumerInitiator && !isProviderInitiator) {
       return res.status(403).json({ error: 'You can only create conversations you participate in' });
     }
+    // Narrowed by the check above: only consumer/service_provider can reach here.
+    const initiatorType = auth.type as 'consumer' | 'service_provider';
 
     const serviceProvider = await prismaService.getPrismaClient().serviceProvider.findUnique({
       where: { id: serviceProviderId },
@@ -81,7 +94,7 @@ router.post('/conversation', initializeServices, async (req: Request, res: Respo
     const conversation = await messagingService.createConversation({
       serviceProviderId,
       consumerId,
-      initiatedBy: { type: auth.type, id: auth.sub },
+      initiatedBy: { type: initiatorType, id: auth.sub },
     });
 
     res.status(201).json({ success: true, conversation });
@@ -157,6 +170,12 @@ router.get('/conversation', initializeServices, async (req: Request, res: Respon
     }
 
     const userIdNum = auth.sub;
+
+    if (auth.type === 'support_agent') {
+      const conversations = await messagingService.getUserConversations(userIdNum, 'support_agent');
+      return res.json({ success: true, conversations });
+    }
+
     const conversations =
       auth.type === 'service_provider'
         ? await prismaService.getPrismaClient().conversation.findMany({

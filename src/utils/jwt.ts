@@ -1,7 +1,7 @@
 import jwt from 'jsonwebtoken';
 import { isProductionEnv } from './env';
 
-export type UserType = 'consumer' | 'service_provider';
+export type UserType = 'consumer' | 'service_provider' | 'support_agent';
 
 export interface AuthTokenPayload {
   sub: number;
@@ -57,7 +57,7 @@ function decodeToken(token: string): AuthTokenPayload & { scope: TokenScope | un
   if (!sub || !type || !email) {
     throw new jwt.JsonWebTokenError('Invalid token payload');
   }
-  if (type !== 'consumer' && type !== 'service_provider') {
+  if (type !== 'consumer' && type !== 'service_provider' && type !== 'support_agent') {
     throw new jwt.JsonWebTokenError('Invalid user type in token');
   }
 
