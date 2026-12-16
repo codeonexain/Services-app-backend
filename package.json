@@ -37,7 +37,7 @@
   "license": "ISC",
   "description": "Service Provider REST API for Hojaega.pk",
   "dependencies": {
-    "@nestjs/swagger": "^11.2.3",
+    "@nestjs/swagger": "^11.4.8",
     "@prisma/client": "^6.14.0",
     "@types/socket.io": "^3.0.1",
     "@types/twilio": "^3.19.2",
