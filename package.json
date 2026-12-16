@@ -43,7 +43,7 @@
     "@types/twilio": "^3.19.2",
     "axios": "^1.13.2",
     "bcrypt": "^6.0.0",
-    "compression": "^1.7.4",
+    "compression": "^1.8.2",
     "dotenv": "^17.2.1",
     "express": "^5.1.0",
     "express-rate-limit": "^7.1.5",
